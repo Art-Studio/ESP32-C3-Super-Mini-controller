@@ -4,9 +4,12 @@
 #include "config/Pins.h"
 #include "secrets.h"
 
+#include "modules/GpioManager.h"
+
 #include "core/WiFiManager.h"
 #include "core/WebServerManager.h"
 
+ControllerGpioManager gpioManager;
 ControllerWiFiManager wifiManager;
 ControllerWebServer webServer;
 
@@ -61,6 +64,45 @@ void processSerialCommands() {
                     Serial.println(" dBm");
                 }
             }
+
+            else if (inputBuffer == "gpio 10 output") {
+                if (gpioManager.configurePin(10, GpioMode::MODE_OUTPUT)) {
+                    Serial.println("[GPIO] GPIO10 is OUTPUT.");
+                } else {
+                    Serial.println("[GPIO] Configuration failed.");
+                }
+            }
+            else if (inputBuffer == "gpio 10 high") {
+                Serial.println(
+                    gpioManager.writePin(10, HIGH)
+                        ? "[GPIO] GPIO10 = HIGH"
+                        : "[GPIO] Write failed."
+                );
+            }
+            else if (inputBuffer == "gpio 10 low") {
+                Serial.println(
+                    gpioManager.writePin(10, LOW)
+                        ? "[GPIO] GPIO10 = LOW"
+                        : "[GPIO] Write failed."
+                );
+            }
+            else if (inputBuffer == "gpio 10 input") {
+                if (gpioManager.configurePin(10, GpioMode::MODE_INPUT)) {
+                    Serial.println("[GPIO] GPIO10 is INPUT.");
+                } else {
+                    Serial.println("[GPIO] Configuration failed.");
+                }
+            }
+            else if (inputBuffer == "gpio 10 read") {
+                uint8_t value;
+
+                if (gpioManager.readPin(10, value)) {
+                    Serial.printf("[GPIO] GPIO10 = %s\n", value ? "HIGH" : "LOW");
+                } else {
+                    Serial.println("[GPIO] Read failed.");
+                }
+            }
+
             else if (inputBuffer.length() > 0) {
                 Serial.println("[Serial] Unknown command.");
                 Serial.println("[Serial] Available commands:");
@@ -82,6 +124,8 @@ void setup() {
     delay(500);
 
     printSystemInfo();
+
+    gpioManager.begin();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
     webServer.begin(wifiManager);
