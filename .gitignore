@@ -1,0 +1,36 @@
+# Local secrets and credentials
+secrets.h
+Config.local.h
+.env
+.env.*
+
+# Build artifacts
+build/
+.pio/
+*.o
+*.a
+*.elf
+*.map
+*.bin
+*.hex
+*.uf2
+
+# Arduino IDE local files
+*.ino.eep
+*.ino.hex
+*.ino.with_bootloader.bin
+*.ino.merged.bin
+
+# Editor settings
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.log
