@@ -84,7 +84,7 @@ void setup() {
     printSystemInfo();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
-    webServer.begin();
+    webServer.begin(wifiManager);
 
     Serial.println("[SYSTEM] Initialization completed.");
     Serial.println("[Serial] Type 'wifi status' to check Wi-Fi.");

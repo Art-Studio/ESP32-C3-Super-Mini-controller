@@ -5,11 +5,15 @@
 #include <WebServer.h>
 
 #include "../config/Config.h"
+#include "../config/Pins.h"
+#include "WiFiManager.h"
 
 class ControllerWebServer {
 public:
-    void begin() {
+    void begin(const ControllerWiFiManager& wifi) {
         if (started) return;
+
+        wifiManager = &wifi;
 
         server.on("/", HTTP_GET, [this]() {
             server.send(
@@ -25,6 +29,10 @@ public:
                 "application/json",
                 "{\"status\":\"ok\",\"device\":\"ESP32-C3 Controller\"}"
             );
+        });
+
+        server.on("/api/system", HTTP_GET, [this]() {
+            sendSystemInfo();
         });
 
         server.onNotFound([this]() {
@@ -52,7 +60,85 @@ public:
 
 private:
     WebServer server{WEB_SERVER_PORT};
+
+    const ControllerWiFiManager* wifiManager = nullptr;
+
     bool started = false;
+
+    void sendSystemInfo() {
+        if (wifiManager == nullptr) {
+            server.send(
+                500,
+                "application/json",
+                "{\"error\":\"System information unavailable\"}"
+            );
+            return;
+        }
+
+        const bool wifiConnected = wifiManager->isConnected();
+
+        String json;
+        json.reserve(256);
+
+        json += "{";
+
+        json += "\"device\":\"";
+        json += DEVICE_NAME;
+        json += "\",";
+
+        json += "\"firmware_version\":\"";
+        json += FIRMWARE_VERSION;
+        json += "\",";
+
+        json += "\"uptime_seconds\":";
+        json += String(millis() / 1000);
+        json += ",";
+
+        json += "\"wifi\":{";
+
+        json += "\"enabled\":";
+        json += wifiManager->isEnabled() ? "true" : "false";
+        json += ",";
+
+        json += "\"connected\":";
+        json += wifiConnected ? "true" : "false";
+        json += ",";
+
+        json += "\"ip\":";
+
+        if (wifiConnected) {
+            json += "\"";
+            json += wifiManager->localIP().toString();
+            json += "\"";
+        } else {
+            json += "null";
+        }
+
+        json += ",";
+
+        json += "\"rssi_dbm\":";
+
+        if (wifiConnected) {
+            json += String(wifiManager->rssi());
+        } else {
+            json += "null";
+        }
+
+        json += "},";
+
+        json += "\"gpio\":{";
+        json += "\"available_count\":";
+        json += String(BOARD_PIN_COUNT);
+        json += "}";
+
+        json += "}";
+
+        server.send(
+            200,
+            "application/json",
+            json
+        );
+    }
 };
 
 #endif
