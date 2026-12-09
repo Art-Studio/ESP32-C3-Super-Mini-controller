@@ -4,7 +4,7 @@
 
 ESP32-C3 Super Mini Controller is a modular Wi-Fi controller with a web interface, REST API and hardware management layer.
 
-The architecture separates hardware operations from communication interfaces.
+The architecture separates hardware operations from communication interfaces. Hardware modules should not contain HTTP- or UI-specific logic.
 
 ## 2. Architecture Layers
 
@@ -12,13 +12,17 @@ The architecture separates hardware operations from communication interfaces.
 
 Responsible for direct interaction with ESP32-C3 hardware.
 
-Planned components:
+Modules:
 
-- GPIO Manager
-- ADC Manager
-- PWM Manager
-- I2C Manager
-- SPI Manager
+- **GPIO Manager** — pin mode configuration and digital input/output operations.
+- ADC Manager — planned.
+- PWM Manager — planned.
+- I2C Manager — planned.
+- SPI Manager — planned.
+
+The GPIO Manager currently supports `INPUT`, `OUTPUT`, `INPUT_PULLUP` and `INPUT_PULLDOWN`, digital pin reading/writing, and tracking configured pin modes.
+
+GPIO10 has been tested in `OUTPUT` mode (`HIGH`/`LOW`) and `INPUT` mode. Pull-up and pull-down modes are implemented but still require hardware testing.
 
 ### Application Layer
 
@@ -33,14 +37,18 @@ Planned components:
 
 ### Communication Layer
 
-Provides external access to the controller.
+Implemented:
 
-Planned interfaces:
+- HTTP Web Server.
+- `GET /` — basic server response.
+- `GET /api/health` — health status.
+- `GET /api/system` — device and system information.
 
-- HTTP Web Server
-- REST API
-- WebSocket
-- MQTT
+Planned:
+
+- GPIO REST API.
+- WebSocket.
+- MQTT.
 
 ### User Interface
 
@@ -67,21 +75,36 @@ WebSocket ────┼── Application Layer ── Hardware Layer
 MQTT ─────────┘
 ```
 
-No communication interface should implement independent GPIO or peripheral control logic.
+The GPIO Manager owns GPIO configuration and operations. REST handlers should validate requests and call the manager rather than implementing pin control independently.
 
-## 4. Hardware Safety
+## 4. Current Verified Functionality
 
-- Validate GPIO numbers before configuring pins.
+- Wi-Fi station connection and automatic reconnection.
+- Manual Wi-Fi enable/disable through Serial Monitor commands.
+- HTTP server startup.
+- Health endpoint: `GET /api/health`.
+- System information endpoint: `GET /api/system`.
+- GPIO Manager initialization.
+- GPIO10 output switching and input reading through temporary Serial commands.
+
+The temporary Serial GPIO commands are development/test utilities. They are not the final external control interface and should be removed or replaced when the GPIO REST API is implemented.
+
+## 5. Hardware Safety
+
+- Validate GPIO numbers against the board pin map before configuring pins.
 - Prevent conflicting peripheral assignments.
 - Use safe initial output states.
 - Respect ESP32-C3 pin restrictions.
 - Do not assume every GPIO supports every peripheral function.
+- ESP32-C3 GPIO uses 3.3 V logic. Never apply 5 V to a GPIO.
+- Treat strapping pins, UART pins, JTAG-capable pins and board-specific onboard functions with care.
 
-## 5. Development Principles
+## 6. Development Principles
 
 - Modular architecture.
 - Non-blocking operations where practical.
 - JSON-based REST API.
 - Real-time updates through WebSocket.
 - Separation of hardware and communication logic.
+- Validate hardware behavior before exposing new features through APIs.
 - No credentials or API secrets in source control.

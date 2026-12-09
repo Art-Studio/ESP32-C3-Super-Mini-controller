@@ -1,24 +1,31 @@
 # Development Roadmap
 
+This roadmap distinguishes implemented functionality from features that still require hardware verification and work that has not yet been implemented.
+
 ## Phase 1 — Project Foundation
 
-- [ ] Initialize Arduino project.
-- [ ] Configure ESP32-C3 Arduino Core.
-- [ ] Configure Wi-Fi connection.
+- [x] Initialize Arduino project.
+- [x] Configure ESP32-C3 Arduino Core.
+- [x] Configure Wi-Fi connection.
 - [ ] Initialize LittleFS.
-- [ ] Start HTTP web server.
+- [x] Start HTTP web server.
 - [ ] Create basic web interface.
-- [ ] Implement System Info page.
+- [x] Implement system information endpoint (`GET /api/system`).
+- [x] Implement health endpoint (`GET /api/health`).
 
 ## Phase 2 — GPIO Control
 
-- [ ] Implement GPIO Manager.
-- [ ] Support INPUT mode.
-- [ ] Support OUTPUT mode.
-- [ ] Support INPUT_PULLUP mode.
-- [ ] Support INPUT_PULLDOWN mode.
+- [x] Implement GPIO Manager.
+- [x] Support `INPUT` mode.
+- [x] Support `OUTPUT` mode.
+- [x] Implement `INPUT_PULLUP` mode (hardware verification pending).
+- [x] Implement `INPUT_PULLDOWN` mode (hardware verification pending).
+- [x] Implement digital GPIO read/write methods.
+- [x] Verify GPIO10 output switching (`HIGH`/`LOW`).
+- [x] Verify GPIO10 input reading.
+- [ ] Verify pull-up and pull-down behavior on hardware.
 - [ ] Implement GPIO REST API.
-- [ ] Add GPIO state monitoring.
+- [ ] Add GPIO state monitoring through the API.
 
 ## Phase 3 — Real-time Communication
 
@@ -28,6 +35,7 @@
 
 ## Phase 4 — ADC and PWM
 
+- [ ] Validate ESP32-C3 ADC channel mapping against the selected Arduino Core.
 - [ ] Implement ADC monitoring.
 - [ ] Implement PWM configuration.
 - [ ] Support frequency and duty cycle control.
@@ -47,8 +55,14 @@
 
 ## Phase 7 — Testing and Documentation
 
-- [ ] Test REST API.
+- [ ] Test all REST API endpoints.
 - [ ] Test WebSocket communication.
 - [ ] Test hardware functions.
 - [ ] Complete API documentation.
 - [ ] Prepare installation instructions.
+
+## Next Development Step
+
+Implement the GPIO REST API by connecting HTTP handlers to the existing GPIO Manager. Keep GPIO hardware operations inside the manager; the web server should handle request parsing, validation, response codes and JSON responses.
+
+After the API is tested, remove or replace the temporary Serial GPIO test commands.
