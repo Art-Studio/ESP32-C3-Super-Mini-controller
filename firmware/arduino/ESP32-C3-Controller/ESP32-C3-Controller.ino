@@ -5,8 +5,10 @@
 #include "secrets.h"
 
 #include "core/WiFiManager.h"
+#include "core/WebServerManager.h"
 
 ControllerWiFiManager wifiManager;
+ControllerWebServer webServer;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -31,9 +33,7 @@ void processSerialCommands() {
     while (Serial.available()) {
         const char c = static_cast<char>(Serial.read());
 
-        if (c == '\r') {
-            continue;
-        }
+        if (c == '\r') continue;
 
         if (c == '\n') {
             inputBuffer.trim();
@@ -84,6 +84,7 @@ void setup() {
     printSystemInfo();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
+    webServer.begin();
 
     Serial.println("[SYSTEM] Initialization completed.");
     Serial.println("[Serial] Type 'wifi status' to check Wi-Fi.");
@@ -93,7 +94,9 @@ void loop() {
     const unsigned long currentMillis = millis();
 
     processSerialCommands();
+
     wifiManager.loop();
+    webServer.loop();
 
     if (currentMillis - lastStatusUpdate >=
         SYSTEM_INFO_UPDATE_INTERVAL_MS) {
