@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <WebServer.h>
+#include <ArduinoJson.h>
 
 #include "../config/Config.h"
 #include "../config/Pins.h"
@@ -68,7 +69,7 @@ private:
     WebServer server{WEB_SERVER_PORT};
 
     const ControllerWiFiManager* wifiManager = nullptr;
-    const ControllerGpioManager* gpioManager = nullptr;
+    ControllerGpioManager* gpioManager = nullptr;
 
     bool started = false;
 
@@ -228,16 +229,17 @@ private:
             return;
         }
 
-        if (server.method() != HTTP_GET) {
-            server.send(
-                405,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"Method not allowed\"}}"
-            );
-            return;
-        }
+        const String resource = uri.substring(prefix.length());
 
-        const String pinText = uri.substring(prefix.length());
+        const int slashIndex = resource.indexOf('/');
+
+        const String pinText = slashIndex >= 0
+            ? resource.substring(0, slashIndex)
+            : resource;
+
+        const String action = slashIndex >= 0
+            ? resource.substring(slashIndex + 1)
+            : "";
 
         if (pinText.length() == 0) {
             server.send(
@@ -274,7 +276,121 @@ private:
             }
         }
 
-        sendGpioPin(static_cast<uint8_t>(gpio));
+        if (slashIndex < 0 && server.method() == HTTP_GET) {
+            sendGpioPin(static_cast<uint8_t>(gpio));
+            return;
+        }
+
+        if (action == "mode" && server.method() == HTTP_PUT) {
+            setGpioMode(static_cast<uint8_t>(gpio));
+            return;
+        }
+
+        if (action == "mode" || slashIndex < 0) {
+            server.send(
+                405,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"Method not allowed\"}}"
+            );
+            return;
+        }
+
+        server.send(
+            404,
+            "application/json",
+            "{\"success\":false,\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"GPIO endpoint not found\"}}"
+        );
+    }
+
+    void setGpioMode(uint8_t gpio) {
+        if (gpioManager == nullptr) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
+            );
+            return;
+        }
+
+        if (!isBoardPinExposed(gpio)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
+            );
+            return;
+        }
+
+        JsonDocument doc;
+
+        const DeserializationError error = deserializeJson(
+            doc,
+            server.arg("plain")
+        );
+
+        if (error || !doc["mode"].is<const char*>()) {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected JSON body with mode\"}}"
+            );
+            return;
+        }
+
+        const char* mode = doc["mode"];
+
+        GpioMode gpioMode;
+
+        if (strcmp(mode, "INPUT") == 0) {
+            gpioMode = GpioMode::MODE_INPUT;
+        }
+        else if (strcmp(mode, "OUTPUT") == 0) {
+            gpioMode = GpioMode::MODE_OUTPUT;
+        }
+        else if (strcmp(mode, "INPUT_PULLUP") == 0) {
+            gpioMode = GpioMode::MODE_INPUT_PULLUP;
+        }
+        else if (strcmp(mode, "INPUT_PULLDOWN") == 0) {
+            gpioMode = GpioMode::MODE_INPUT_PULLDOWN;
+        }
+        else {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_MODE\",\"message\":\"Unsupported GPIO mode\"}}"
+            );
+            return;
+        }
+
+        if (!gpioManager->configurePin(gpio, gpioMode)) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_CONFIG_FAILED\",\"message\":\"Failed to configure GPIO\"}}"
+            );
+            return;
+        }
+
+        String json;
+
+        json.reserve(120);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"gpio\":";
+        json += String(gpio);
+        json += ",";
+        json += "\"mode\":\"";
+        json += ControllerGpioManager::modeToString(gpioMode);
+        json += "\",";
+        json += "\"configured\":true";
+        json += "}";
+
+        server.send(
+            200,
+            "application/json",
+            json
+        );
     }
 
     void sendGpioPin(uint8_t gpio) {
