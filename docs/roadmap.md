@@ -24,8 +24,12 @@ This roadmap distinguishes implemented functionality from features that still re
 - [x] Verify GPIO10 output switching (`HIGH`/`LOW`).
 - [x] Verify GPIO10 input reading.
 - [ ] Verify pull-up and pull-down behavior on hardware.
-- [ ] Implement GPIO REST API.
-- [ ] Add GPIO state monitoring through the API.
+- [x] Implement GPIO REST API.
+- [x] Implement GPIO list and individual pin state endpoints.
+- [x] Implement GPIO mode configuration endpoint.
+- [x] Implement GPIO output value endpoint.
+- [x] Validate API requests and error responses.
+- [x] Test all GPIO REST API endpoints and HTTP routing.
 
 ## Phase 3 — Real-time Communication
 
@@ -55,14 +59,14 @@ This roadmap distinguishes implemented functionality from features that still re
 
 ## Phase 7 — Testing and Documentation
 
-- [ ] Test all REST API endpoints.
+- [ ] Verify pull-up and pull-down electrical behavior.
 - [ ] Test WebSocket communication.
-- [ ] Test hardware functions.
+- [ ] Test remaining hardware functions.
 - [ ] Complete API documentation.
 - [ ] Prepare installation instructions.
 
 ## Next Development Step
 
-Implement the GPIO REST API by connecting HTTP handlers to the existing GPIO Manager. Keep GPIO hardware operations inside the manager; the web server should handle request parsing, validation, response codes and JSON responses.
+Implement WebSocket communication for real-time GPIO state updates.
 
-After the API is tested, remove or replace the temporary Serial GPIO test commands.
+Keep GPIO hardware operations inside the GPIO Manager. Communication interfaces should use the shared manager rather than accessing hardware directly.
