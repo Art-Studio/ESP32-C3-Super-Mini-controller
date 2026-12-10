@@ -168,6 +168,8 @@ private:
         json += ",";
         json += "\"pins\":[";
 
+        bool firstPin = true;
+
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
             GpioPinState state;
 
@@ -175,9 +177,11 @@ private:
                 continue;
             }
 
-            if (i > 0) {
+            if (!firstPin) {
                 json += ",";
             }
+
+            firstPin = false;
 
             json += "{";
 
