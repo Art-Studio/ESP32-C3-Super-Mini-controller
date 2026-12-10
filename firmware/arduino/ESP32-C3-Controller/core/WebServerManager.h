@@ -41,6 +41,10 @@ public:
             sendSystemInfo();
         });
 
+        server.on("/api/gpio", HTTP_GET, [this]() {
+            sendGpioList();
+        });
+
         server.onNotFound([this]() {
             server.send(
                 404,
@@ -146,6 +150,75 @@ private:
             json
         );
     }
+
+    void sendGpioList() {
+        if (gpioManager == nullptr) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
+            );
+            return;
+        }
+
+        String json;
+        json.reserve(1200);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"count\":";
+        json += String(BOARD_PIN_COUNT);
+        json += ",";
+        json += "\"pins\":[";
+
+        for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            GpioPinState state;
+
+            if (!gpioManager->getPinState(BOARD_PINS[i].gpio, state)) {
+                continue;
+            }
+
+            if (i > 0) {
+                json += ",";
+            }
+
+            json += "{";
+
+            json += "\"gpio\":";
+            json += String(state.gpio);
+            json += ",";
+
+            json += "\"mode\":\"";
+            json += ControllerGpioManager::modeToString(state.mode);
+            json += "\",";
+
+            json += "\"configured\":";
+            json += state.configured ? "true" : "false";
+            json += ",";
+
+            json += "\"value\":";
+
+            uint8_t value = 0;
+
+            if (state.configured && gpioManager->readPin(state.gpio, value)) {
+                json += String(value);
+            } else {
+                json += "null";
+            }
+
+            json += "}";
+        }
+
+        json += "]";
+        json += "}";
+
+        server.send(
+            200,
+            "application/json",
+            json
+        );
+    }
+
 };
 
 #endif
