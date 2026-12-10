@@ -46,11 +46,7 @@ public:
         });
 
         server.onNotFound([this]() {
-            server.send(
-                404,
-                "application/json",
-                "{\"error\":\"Not Found\"}"
-            );
+            handleNotFound();
         });
 
         server.begin();
@@ -210,6 +206,141 @@ private:
         }
 
         json += "]";
+        json += "}";
+
+        server.send(
+            200,
+            "application/json",
+            json
+        );
+    }
+
+    void handleNotFound() {
+        const String uri = server.uri();
+        const String prefix = "/api/gpio/";
+
+        if (!uri.startsWith(prefix)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"Endpoint not found\"}}"
+            );
+            return;
+        }
+
+        if (server.method() != HTTP_GET) {
+            server.send(
+                405,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"Method not allowed\"}}"
+            );
+            return;
+        }
+
+        const String pinText = uri.substring(prefix.length());
+
+        if (pinText.length() == 0) {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"Invalid GPIO number\"}}"
+            );
+            return;
+        }
+
+        unsigned int gpio = 0;
+
+        for (size_t i = 0; i < pinText.length(); i++) {
+            const char c = pinText.charAt(i);
+
+            if (c < '0' || c > '9') {
+                server.send(
+                    400,
+                    "application/json",
+                    "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"GPIO must be a number\"}}"
+                );
+                return;
+            }
+
+            gpio = gpio * 10 + (c - '0');
+
+            if (gpio > 255) {
+                server.send(
+                    400,
+                    "application/json",
+                    "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"GPIO number out of range\"}}"
+                );
+                return;
+            }
+        }
+
+        sendGpioPin(static_cast<uint8_t>(gpio));
+    }
+
+    void sendGpioPin(uint8_t gpio) {
+        if (gpioManager == nullptr) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
+            );
+            return;
+        }
+
+        if (!isBoardPinExposed(gpio)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
+            );
+            return;
+        }
+
+        GpioPinState state;
+
+        if (!gpioManager->getPinState(gpio, state)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO not found\"}}"
+            );
+            return;
+        }
+
+        if (!state.configured) {
+            server.send(
+                409,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_CONFIGURED\",\"message\":\"GPIO is not configured\"}}"
+            );
+            return;
+        }
+
+        uint8_t value = 0;
+
+        if (!gpioManager->readPin(gpio, value)) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_READ_FAILED\",\"message\":\"Failed to read GPIO\"}}"
+            );
+            return;
+        }
+
+        String json;
+        json.reserve(120);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"gpio\":";
+        json += String(gpio);
+        json += ",";
+        json += "\"mode\":\"";
+        json += ControllerGpioManager::modeToString(state.mode);
+        json += "\",";
+        json += "\"configured\":true,";
+        json += "\"value\":";
+        json += String(value);
         json += "}";
 
         server.send(
