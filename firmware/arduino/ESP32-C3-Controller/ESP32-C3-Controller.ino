@@ -128,7 +128,7 @@ void setup() {
     gpioManager.begin();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
-    webServer.begin(wifiManager);
+    webServer.begin(wifiManager, gpioManager);
 
     Serial.println("[SYSTEM] Initialization completed.");
     Serial.println("[Serial] Type 'wifi status' to check Wi-Fi.");

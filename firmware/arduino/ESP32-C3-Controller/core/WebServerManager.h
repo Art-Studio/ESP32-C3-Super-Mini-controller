@@ -8,12 +8,18 @@
 #include "../config/Pins.h"
 #include "WiFiManager.h"
 
+#include "../modules/GpioManager.h"
+
 class ControllerWebServer {
 public:
-    void begin(const ControllerWiFiManager& wifi) {
+    void begin(
+        const ControllerWiFiManager& wifi,
+        ControllerGpioManager& gpio
+    ) {
         if (started) return;
 
         wifiManager = &wifi;
+        gpioManager = &gpio;
 
         server.on("/", HTTP_GET, [this]() {
             server.send(
@@ -62,6 +68,7 @@ private:
     WebServer server{WEB_SERVER_PORT};
 
     const ControllerWiFiManager* wifiManager = nullptr;
+    const ControllerGpioManager* gpioManager = nullptr;
 
     bool started = false;
 
