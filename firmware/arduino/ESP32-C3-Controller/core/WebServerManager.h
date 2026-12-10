@@ -286,7 +286,12 @@ private:
             return;
         }
 
-        if (action == "mode" || slashIndex < 0) {
+        if (action == "value" && server.method() == HTTP_PUT) {
+            setGpioValue(static_cast<uint8_t>(gpio));
+            return;
+        }
+
+        if (action == "mode" || action == "value" || slashIndex < 0) {
             server.send(
                 405,
                 "application/json",
@@ -384,6 +389,119 @@ private:
         json += ControllerGpioManager::modeToString(gpioMode);
         json += "\",";
         json += "\"configured\":true";
+        json += "}";
+
+        server.send(
+            200,
+            "application/json",
+            json
+        );
+    }
+
+    void setGpioValue(uint8_t gpio) {
+        if (gpioManager == nullptr) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
+            );
+            return;
+        }
+
+        if (!isBoardPinExposed(gpio)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
+            );
+            return;
+        }
+
+        GpioPinState state;
+
+        if (!gpioManager->getPinState(gpio, state)) {
+            server.send(
+                404,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO not found\"}}"
+            );
+            return;
+        }
+
+        if (!state.configured) {
+            server.send(
+                409,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_CONFIGURED\",\"message\":\"GPIO is not configured\"}}"
+            );
+            return;
+        }
+
+        if (state.mode != GpioMode::MODE_OUTPUT) {
+            server.send(
+                409,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_MODE_CONFLICT\",\"message\":\"GPIO must be configured as OUTPUT\"}}"
+            );
+            return;
+        }
+
+        JsonDocument doc;
+
+        const DeserializationError error = deserializeJson(
+            doc,
+            server.arg("plain")
+        );
+
+        if (error || !doc["value"].is<const char*>()) {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected JSON body with value\"}}"
+            );
+            return;
+        }
+
+        const char* requestedValue = doc["value"];
+
+        bool value;
+
+        if (strcmp(requestedValue, "HIGH") == 0) {
+            value = true;
+        }
+        else if (strcmp(requestedValue, "LOW") == 0) {
+            value = false;
+        }
+        else {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_VALUE\",\"message\":\"Value must be HIGH or LOW\"}}"
+            );
+            return;
+        }
+
+        if (!gpioManager->writePin(gpio, value)) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"GPIO_WRITE_FAILED\",\"message\":\"Failed to write GPIO\"}}"
+            );
+            return;
+        }
+
+        String json;
+
+        json.reserve(100);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"gpio\":";
+        json += String(gpio);
+        json += ",";
+        json += "\"value\":\"";
+        json += value ? "HIGH" : "LOW";
+        json += "\"";
         json += "}";
 
         server.send(
