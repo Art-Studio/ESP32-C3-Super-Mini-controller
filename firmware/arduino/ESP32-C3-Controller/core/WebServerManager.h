@@ -320,7 +320,7 @@ private:
 
         html += F("\">");
 
-        html += F("<script src=\"");
+        html += F("<script type=\"module\" src=\"");
 
         html += escapeHtml(webSettings->getJsUrl());
 
