@@ -6,10 +6,12 @@
 
 #include "modules/GpioManager.h"
 
+#include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
 #include "core/WebServerManager.h"
 
 ControllerGpioManager gpioManager;
+ControllerWebSettings webSettings;
 ControllerWiFiManager wifiManager;
 ControllerWebServer webServer;
 
@@ -126,6 +128,8 @@ void setup() {
     printSystemInfo();
 
     gpioManager.begin();
+
+    webSettings.begin();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
     webServer.begin(wifiManager, gpioManager);

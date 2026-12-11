@@ -19,4 +19,15 @@
 
 #define WIFI_RECONNECT_INTERVAL_MS 10000
 
+// External Dashboard
+#define WEB_SETTINGS_NAMESPACE "web-ui"
+
+#define DASHBOARD_DEFAULT_CSS_URL \
+    "https://my.dir.md/esp32-c3-super-mini-tmp/web.css"
+
+#define DASHBOARD_DEFAULT_JS_URL \
+    "https://my.dir.md/esp32-c3-super-mini-tmp/web.js"
+
+#define DASHBOARD_MAX_URL_LENGTH 255
+
 #endif // ESP32_C3_CONTROLLER_CONFIG_H
