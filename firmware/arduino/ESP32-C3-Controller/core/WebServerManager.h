@@ -7,6 +7,8 @@
 
 #include "../config/Config.h"
 #include "../config/Pins.h"
+
+#include "WebSettingsManager.h"
 #include "WiFiManager.h"
 
 #include "../modules/GpioManager.h"
@@ -15,19 +17,25 @@ class ControllerWebServer {
 public:
     void begin(
         const ControllerWiFiManager& wifi,
-        ControllerGpioManager& gpio
+        ControllerGpioManager& gpio,
+        ControllerWebSettings& settings
     ) {
         if (started) return;
 
         wifiManager = &wifi;
         gpioManager = &gpio;
+        webSettings = &settings;
 
         server.on("/", HTTP_GET, [this]() {
-            server.send(
-                200,
-                "text/plain; charset=utf-8",
-                "ESP32-C3 Controller is running."
-            );
+            sendSettingsPage();
+        });
+
+        server.on("/api/web-settings", HTTP_POST, [this]() {
+            saveWebSettings();
+        });
+
+        server.on("/dashboard", HTTP_GET, [this]() {
+            sendDashboard();
         });
 
         server.on("/api/health", HTTP_GET, [this]() {
@@ -69,9 +77,273 @@ private:
     WebServer server{WEB_SERVER_PORT};
 
     const ControllerWiFiManager* wifiManager = nullptr;
+    ControllerWebSettings* webSettings = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
 
     bool started = false;
+
+    String escapeHtml(const String& value) {
+        String result;
+        result.reserve(value.length() + 16);
+
+        for (size_t i = 0; i < value.length(); i++) {
+            switch (value.charAt(i)) {
+                case '&':
+                    result += F("&amp;");
+                    break;
+
+                case '"':
+                    result += F("&quot;");
+                    break;
+
+                case '\'':
+                    result += F("&#39;");
+                    break;
+
+                case '<':
+                    result += F("&lt;");
+                    break;
+
+                case '>':
+                    result += F("&gt;");
+                    break;
+
+                default:
+                    result += value.charAt(i);
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    void sendSettingsPage() {
+        if (webSettings == nullptr || !webSettings->isReady()) {
+            server.send(
+                503,
+                "text/plain; charset=utf-8",
+                "Web settings unavailable."
+            );
+            return;
+        }
+
+        String html;
+        html.reserve(3000);
+
+        html += F(R"HTML(
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>ESP32 Controller Settings</title>
+    </head>
+    <body>
+
+        <h2>ESP32-C3 Controller</h2>
+
+        <form id="settings-form">
+
+            <p>
+                <label for="css-url">External CSS URL:</label><br>
+                <input
+                    type="url"
+                    id="css-url"
+                    required
+                    maxlength="255"
+                    style="width:100%;"
+                    value="
+    )HTML");
+
+        html += escapeHtml(webSettings->getCssUrl());
+
+        html += F(R"HTML(
+    ">
+            </p>
+
+            <p>
+                <label for="js-url">External JS URL:</label><br>
+                <input
+                    type="url"
+                    id="js-url"
+                    required
+                    maxlength="255"
+                    style="width:100%;"
+                    value="
+    )HTML");
+
+        html += escapeHtml(webSettings->getJsUrl());
+
+        html += F(R"HTML(
+    ">
+            </p>
+
+            <button type="submit">SAVE SETTINGS</button>
+
+            <p id="status" role="status"></p>
+
+        </form>
+
+        <p>
+            Settings are stored on device...
+            <a href="/dashboard">DASHBOARD →</a>
+        </p>
+
+        <script>
+        document.getElementById('settings-form')
+            .addEventListener('submit', async function(event) {
+
+            event.preventDefault();
+
+            const status = document.getElementById('status');
+
+            status.textContent = 'Saving...';
+
+            try {
+                const response = await fetch('/api/web-settings', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        css_url: document.getElementById('css-url').value.trim(),
+                        js_url: document.getElementById('js-url').value.trim()
+                    })
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.message || 'Save failed');
+                }
+
+                status.textContent = 'Settings saved successfully.';
+
+            } catch (error) {
+                status.textContent = error.message;
+            }
+        });
+        </script>
+
+    </body>
+    </html>
+    )HTML");
+
+        server.send(
+            200,
+            "text/html; charset=utf-8",
+            html
+        );
+    }
+
+    void saveWebSettings() {
+        if (webSettings == nullptr || !webSettings->isReady()) {
+            server.send(
+                503,
+                "application/json",
+                "{\"success\":false,\"message\":\"Settings unavailable\"}"
+            );
+            return;
+        }
+
+        JsonDocument doc;
+
+        const DeserializationError error = deserializeJson(
+            doc,
+            server.arg("plain")
+        );
+
+        if (error ||
+            !doc["css_url"].is<const char*>() ||
+            !doc["js_url"].is<const char*>()) {
+
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"message\":\"Invalid JSON or missing URL\"}"
+            );
+            return;
+        }
+
+        const String cssUrl = doc["css_url"].as<String>();
+        const String jsUrl = doc["js_url"].as<String>();
+
+        if (!webSettings->isValidConfiguration(cssUrl, jsUrl)) {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"message\":\"Invalid URL\"}"
+            );
+            return;
+        }
+
+        if (!webSettings->save(cssUrl, jsUrl)) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"message\":\"Failed to save settings\"}"
+            );
+            return;
+        }
+
+        server.send(
+            200,
+            "application/json",
+            "{\"success\":true,\"message\":\"Settings saved\"}"
+        );
+    }
+
+    void sendDashboard() {
+        if (webSettings == nullptr || !webSettings->isReady()) {
+            server.send(
+                503,
+                "text/plain; charset=utf-8",
+                "Dashboard settings unavailable."
+            );
+            return;
+        }
+
+        String html;
+        html.reserve(700);
+
+        html += F(
+            "<!DOCTYPE html>"
+            "<html lang=\"en\">"
+            "<head>"
+            "<meta charset=\"UTF-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<title>ESP32 Dashboard</title>"
+            "<link rel=\"stylesheet\" href=\""
+        );
+
+        html += escapeHtml(webSettings->getCssUrl());
+
+        html += F("\">");
+
+        html += F("<script src=\"");
+
+        html += escapeHtml(webSettings->getJsUrl());
+
+        html += F(
+            "\" defer></script>"
+            "</head>"
+            "<body>"
+            "<div id=\"app\"></div>"
+            "</body>"
+            "</html>"
+        );
+
+        server.sendHeader(
+            "Cache-Control",
+            "no-store, no-cache, must-revalidate"
+        );
+
+        server.send(
+            200,
+            "text/html; charset=utf-8",
+            html
+        );
+    }
 
     void sendSystemInfo() {
         if (wifiManager == nullptr) {

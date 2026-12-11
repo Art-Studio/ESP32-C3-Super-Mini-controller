@@ -54,6 +54,17 @@ public:
         return jsUrl;
     }
 
+    bool isReady() const {
+        return initialized;
+    }
+
+    bool isValidConfiguration(
+        const String& newCssUrl,
+        const String& newJsUrl
+    ) const {
+        return isValidUrl(newCssUrl) && isValidUrl(newJsUrl);
+    }
+
     bool save(const String& newCssUrl, const String& newJsUrl) {
         if (!initialized) return false;
 
