@@ -1,0 +1,18 @@
+ESP32-C3 Dashboard frontend
+
+Upload the complete contents of this web/ directory to your static host,
+preserving the js/ and js/modules/ subdirectories.
+
+The ESP32 dashboard shell already loads web.js. web.js dynamically imports
+app.js, which imports the remaining ES modules. No firmware or REST API
+changes are required.
+
+IMPORTANT — CORS:
+JavaScript ES modules loaded from a different origin require CORS headers.
+Configure the static host to send:
+    Access-Control-Allow-Origin: *
+
+For a stricter policy, replace * with the exact origin serving the dashboard,
+if your hosting setup supports that reliably.
+
+Keep the controller and its unauthenticated API on a trusted network.

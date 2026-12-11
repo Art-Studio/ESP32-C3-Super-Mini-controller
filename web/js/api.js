@@ -1,0 +1,23 @@
+async function request(path, options = {}) {
+    const response = await fetch(path, {
+        cache: 'no-store',
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...options.headers }
+    });
+    let data;
+    try { data = await response.json(); }
+    catch { throw new Error(`Invalid server response (${response.status})`); }
+    if (!response.ok) {
+        throw new Error(data?.error?.message || data?.message || `HTTP ${response.status}`);
+    }
+    return data;
+}
+
+export const getSystem = () => request('/api/system');
+export const getGpio = () => request('/api/gpio');
+export const setGpioMode = (gpio, mode) => request(`/api/gpio/${gpio}/mode`, {
+    method: 'PUT', body: JSON.stringify({ mode })
+});
+export const setGpioValue = (gpio, value) => request(`/api/gpio/${gpio}/value`, {
+    method: 'PUT', body: JSON.stringify({ value })
+});
