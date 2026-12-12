@@ -158,6 +158,7 @@ void loop() {
     wifiManager.loop();
     webServer.loop();
     webSocket.loop();
+    gpioManager.pollChanges();
 
     if (currentMillis - lastStatusUpdate >=
         SYSTEM_INFO_UPDATE_INTERVAL_MS) {
