@@ -90,43 +90,6 @@ private:
         );
     }
 
-    void sendGpioChanged(
-        const GpioPinState& state,
-        uint8_t value,
-        bool valueValid,
-        bool modeChanged,
-        bool valueChanged
-    ) {
-        if (!started) return;
-
-        JsonDocument doc;
-
-        doc["event"] = "gpio_changed";
-
-        JsonObject data = doc["data"].to<JsonObject>();
-
-        data["gpio"] = state.gpio;
-        data["mode"] =
-            ControllerGpioManager::modeToString(state.mode);
-        data["configured"] = state.configured;
-
-        if (valueValid) {
-            data["value"] = value;
-        } else {
-            data["value"] = nullptr;
-        }
-
-        data["mode_changed"] = modeChanged;
-        data["value_changed"] = valueChanged;
-
-        String json;
-        serializeJson(doc, json);
-
-        webSocket.broadcastTXT(json);
-
-        Serial.printf("[WS] GPIO%u changed\n", state.gpio);
-    }
-
     void handleEvent(
         uint8_t clientNum,
         WStype_t type,
