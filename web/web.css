@@ -47,5 +47,76 @@ h2 { margin: 0 0 5px; font-size: 21px; } h3 { margin: 0 0 5px; }
 .about-details dt { color: var(--muted); font-size: 12px; } .about-details dd { margin: 6px 0 0; font-weight: 600; }
 .module-error { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #fb718555; border-radius: 8px; color: var(--red); background: #fb718510; }
 .footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+
+/* GPIO hardware metadata */
+
+.gpio-details {
+    margin: -10px 0 20px;
+}
+
+.gpio-function {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.gpio-recommended {
+    display: inline-block;
+    padding: 5px 8px;
+    border: 1px solid #34d39955;
+    border-radius: 6px;
+    color: var(--green);
+    background: #34d39910;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .5px;
+}
+
+.gpio-restriction {
+    margin-top: 12px;
+    padding: 11px 12px;
+    border: 1px solid #fbbf2455;
+    border-radius: 8px;
+    background: #fbbf240d;
+}
+
+.gpio-restriction strong {
+    display: block;
+    margin-bottom: 5px;
+    color: #fbbf24;
+    font-size: 11px;
+}
+
+.gpio-restriction p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.gpio-restriction-reserved {
+    border-color: #fb718555;
+    background: #fb718510;
+}
+
+.gpio-restriction-reserved strong {
+    color: var(--red);
+}
+
+.gpio-card-reserved {
+    border-color: #fb718555;
+}
+
+.gpio-card-warning {
+    border-color: #fbbf2440;
+}
+
+.reserved-badge {
+    border-color: #fb718555;
+    color: var(--red);
+    background: #fb718510;
+}
+
 @media (max-width: 900px) { .stats-grid, .feature-grid { grid-template-columns: repeat(2, 1fr); } .gpio-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px) { .dashboard { width: calc(100% - 28px); padding: 28px 0; } .header { align-items: flex-start; flex-direction: column; } .stats-grid, .feature-grid, .gpio-grid { grid-template-columns: 1fr; } .about-card { grid-template-columns: 1fr; } .about-mark { min-height: 70px; } .about-details { grid-template-columns: 1fr; } .footer { flex-direction: column; } }
