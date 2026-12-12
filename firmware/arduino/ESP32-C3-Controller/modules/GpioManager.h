@@ -21,6 +21,7 @@ struct GpioPinState {
 };
 
 typedef void (*GpioChangeCallback)(
+    void* context,
     const GpioPinState& state,
     uint8_t value,
     bool valueValid,
@@ -50,8 +51,12 @@ public:
         );
     }
 
-    void setChangeCallback(GpioChangeCallback callback) {
+    void setChangeCallback(
+        GpioChangeCallback callback,
+        void* context
+    ) {
         changeCallback = callback;
+        callbackContext = context;
     }
 
     void pollChanges() {
@@ -247,6 +252,7 @@ private:
     bool valueValid[BOARD_PIN_COUNT];
 
     GpioChangeCallback changeCallback = nullptr;
+    void* callbackContext = nullptr;
 
     unsigned long lastUpdate = 0;
 
@@ -261,6 +267,7 @@ private:
         }
 
         changeCallback(
+            callbackContext,
             pinStates[index],
             value,
             true,

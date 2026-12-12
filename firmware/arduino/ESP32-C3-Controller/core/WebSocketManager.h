@@ -22,19 +22,28 @@ public:
         wifiManager = &wifi;
         gpioManager = &gpio;
 
+        gpioManager->setChangeCallback(
+            &ControllerWebSocket::handleGpioChange,
+            this
+        );
+
         webSocket.begin();
 
         webSocket.onEvent(
-            [this](uint8_t clientNum, WStype_t type,
-                   uint8_t* payload, size_t length) {
+            [this](
+                uint8_t clientNum,
+                WStype_t type,
+                uint8_t* payload,
+                size_t length
+            ) {
                 handleEvent(clientNum, type, payload, length);
             }
         );
 
         webSocket.enableHeartbeat(
-            15000,  // Ping interval
-            3000,   // Pong timeout
-            2       // Disconnect after 2 failures
+            15000,
+            3000,
+            2
         );
 
         started = true;
@@ -58,6 +67,63 @@ private:
     ControllerGpioManager* gpioManager = nullptr;
 
     bool started = false;
+
+    static void handleGpioChange(
+        void* context,
+        const GpioPinState& state,
+        uint8_t value,
+        bool valueValid,
+        bool modeChanged,
+        bool valueChanged
+    ) {
+        auto* instance =
+            static_cast<ControllerWebSocket*>(context);
+
+        if (!instance) return;
+
+        instance->sendGpioChanged(
+            state,
+            value,
+            valueValid,
+            modeChanged,
+            valueChanged
+        );
+    }
+
+    void sendGpioChanged(
+        const GpioPinState& state,
+        uint8_t value,
+        bool valueValid,
+        bool modeChanged,
+        bool valueChanged
+    ) {
+        if (!started) return;
+
+        JsonDocument doc;
+
+        doc["event"] = "gpio_changed";
+
+        JsonObject data = doc["data"].to<JsonObject>();
+
+        data["gpio"] = state.gpio;
+        data["mode"] =
+            ControllerGpioManager::modeToString(state.mode);
+        data["configured"] = state.configured;
+
+        data["value"] = valueValid
+            ? JsonVariant(value)
+            : JsonVariant(nullptr);
+
+        data["mode_changed"] = modeChanged;
+        data["value_changed"] = valueChanged;
+
+        String json;
+        serializeJson(doc, json);
+
+        webSocket.broadcastTXT(json);
+
+        Serial.printf("[WS] GPIO%u changed\n", state.gpio);
+    }
 
     void handleEvent(
         uint8_t clientNum,
@@ -87,6 +153,46 @@ private:
         }
     }
 
+    void sendGpioChanged(
+        const GpioPinState& state,
+        uint8_t value,
+        bool valueValid,
+        bool modeChanged,
+        bool valueChanged
+    ) {
+        if (!started) return;
+
+        JsonDocument doc;
+
+        doc["event"] = "gpio_changed";
+
+        JsonObject data = doc["data"].to<JsonObject>();
+
+        data["gpio"] = state.gpio;
+        data["mode"] =
+            ControllerGpioManager::modeToString(state.mode);
+        data["configured"] = state.configured;
+
+        if (valueValid) {
+            data["value"] = value;
+        } else {
+            data["value"] = nullptr;
+        }
+
+        data["mode_changed"] = modeChanged;
+        data["value_changed"] = valueChanged;
+
+        String json;
+        serializeJson(doc, json);
+
+        webSocket.broadcastTXT(json);
+
+        Serial.printf(
+            "[WS] GPIO%u changed\n",
+            state.gpio
+        );
+    }
+
     void sendInitialState(uint8_t clientNum) {
         if (!wifiManager || !gpioManager) return;
 
@@ -96,7 +202,6 @@ private:
 
         JsonObject data = doc["data"].to<JsonObject>();
 
-        // System information
         JsonObject system = data["system"].to<JsonObject>();
 
         system["device"] = DEVICE_NAME;
@@ -137,8 +242,10 @@ private:
             JsonObject pin = pins.add<JsonObject>();
 
             pin["gpio"] = state.gpio;
+
             pin["mode"] =
                 ControllerGpioManager::modeToString(state.mode);
+
             pin["configured"] = state.configured;
 
             uint8_t value = 0;
@@ -158,4 +265,4 @@ private:
     }
 };
 
-#endif
+#endif // ESP32_C3_CONTROLLER_WEB_SOCKET_MANAGER_H
