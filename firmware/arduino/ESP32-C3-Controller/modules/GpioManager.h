@@ -49,6 +49,16 @@ public:
             "[GPIO] Available pins: %u\n",
             static_cast<unsigned int>(BOARD_PIN_COUNT)
         );
+
+        for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            if (BOARD_PINS[i].reserved) {
+                Serial.printf(
+                    "[GPIO] GPIO%u reserved: %s\n",
+                    BOARD_PINS[i].gpio,
+                    BOARD_PINS[i].function
+                );
+            }
+        }
     }
 
     void setChangeCallback(
@@ -98,6 +108,16 @@ public:
     }
 
     bool configurePin(uint8_t gpio, GpioMode mode) {
+        // Hardware-reserved pins cannot be configured.
+        if (isPinReserved(gpio)) {
+            Serial.printf(
+                "[GPIO] GPIO%u is reserved. Configuration rejected.\n",
+                gpio
+            );
+
+            return false;
+        }
+
         const int index = findPinIndex(gpio);
 
         if (index < 0 || mode == GpioMode::UNCONFIGURED) {
@@ -164,9 +184,16 @@ public:
     }
 
     bool writePin(uint8_t gpio, bool value) {
+        // Reserved pins cannot be written.
+        if (isPinReserved(gpio)) {
+            return false;
+        }
+
         const int index = findPinIndex(gpio);
 
-        if (index < 0) return false;
+        if (index < 0) {
+            return false;
+        }
 
         if (!pinStates[index].configured ||
             pinStates[index].mode != GpioMode::MODE_OUTPUT) {
@@ -197,9 +224,16 @@ public:
     }
 
     bool readPin(uint8_t gpio, uint8_t& value) const {
+        // Reserved pins are not available through GPIO read operations.
+        if (isPinReserved(gpio)) {
+            return false;
+        }
+
         const int index = findPinIndex(gpio);
 
-        if (index < 0) return false;
+        if (index < 0) {
+            return false;
+        }
 
         if (!pinStates[index].configured) {
             return false;
@@ -213,7 +247,9 @@ public:
     bool getPinState(uint8_t gpio, GpioPinState& state) const {
         const int index = findPinIndex(gpio);
 
-        if (index < 0) return false;
+        if (index < 0) {
+            return false;
+        }
 
         state = pinStates[index];
 
