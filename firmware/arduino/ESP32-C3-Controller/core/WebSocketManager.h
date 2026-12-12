@@ -68,6 +68,18 @@ private:
 
     bool started = false;
 
+    static void appendPinMetadata(
+        JsonObject pin,
+        const PinInfo& info
+    ) {
+        pin["label"] = info.label;
+        pin["flags"] = info.flags;
+        pin["recommended"] = info.recommended;
+        pin["reserved"] = info.reserved;
+        pin["function"] = info.function;
+        pin["restriction"] = info.restriction;
+    }
+
     static void handleGpioChange(
         void* context,
         const GpioPinState& state,
@@ -138,7 +150,15 @@ private:
             ControllerGpioManager::modeToString(state.mode);
         data["configured"] = state.configured;
 
-        if (valueValid) {
+        const PinInfo* info = findBoardPin(state.gpio);
+
+        if (info) {
+            appendPinMetadata(data, *info);
+        }
+
+        if (info && info->reserved) {
+            data["value"] = nullptr;
+        } else if (valueValid) {
             data["value"] = value;
         } else {
             data["value"] = nullptr;
@@ -195,10 +215,12 @@ private:
         JsonArray pins = gpio["pins"].to<JsonArray>();
 
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            const PinInfo& info = BOARD_PINS[i];
+
             GpioPinState state;
 
             if (!gpioManager->getPinState(
-                BOARD_PINS[i].gpio,
+                info.gpio,
                 state
             )) {
                 continue;
@@ -213,9 +235,12 @@ private:
 
             pin["configured"] = state.configured;
 
+            appendPinMetadata(pin, info);
+
             uint8_t value = 0;
 
-            if (state.configured &&
+            if (!info.reserved &&
+                state.configured &&
                 gpioManager->readPin(state.gpio, value)) {
                 pin["value"] = value;
             } else {
