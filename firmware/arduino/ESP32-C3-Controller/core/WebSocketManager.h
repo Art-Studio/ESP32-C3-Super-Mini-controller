@@ -110,9 +110,11 @@ private:
             ControllerGpioManager::modeToString(state.mode);
         data["configured"] = state.configured;
 
-        data["value"] = valueValid
-            ? JsonVariant(value)
-            : JsonVariant(nullptr);
+        if (valueValid) {
+            data["value"] = value;
+        } else {
+            data["value"] = nullptr;
+        }
 
         data["mode_changed"] = modeChanged;
         data["value_changed"] = valueChanged;
