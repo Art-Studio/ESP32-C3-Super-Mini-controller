@@ -69,7 +69,6 @@ public:
 
     void loop() {
         if (!started) return;
-
         server.handleClient();
     }
 
@@ -88,33 +87,43 @@ private:
 
         for (size_t i = 0; i < value.length(); i++) {
             switch (value.charAt(i)) {
-                case '&':
-                    result += F("&amp;");
-                    break;
-
-                case '"':
-                    result += F("&quot;");
-                    break;
-
-                case '\'':
-                    result += F("&#39;");
-                    break;
-
-                case '<':
-                    result += F("&lt;");
-                    break;
-
-                case '>':
-                    result += F("&gt;");
-                    break;
-
-                default:
-                    result += value.charAt(i);
-                    break;
+                case '&': result += F("&amp;"); break;
+                case '"': result += F("&quot;"); break;
+                case '\'': result += F("&#39;"); break;
+                case '<': result += F("&lt;"); break;
+                case '>': result += F("&gt;"); break;
+                default: result += value.charAt(i); break;
             }
         }
 
         return result;
+    }
+
+    // Append hardware metadata shared by REST GPIO responses.
+    void appendPinMetadata(String& json, const PinInfo& pin) {
+        json += "\"label\":\"";
+        json += pin.label;
+        json += "\",";
+
+        json += "\"flags\":";
+        json += String(pin.flags);
+        json += ",";
+
+        json += "\"recommended\":";
+        json += pin.recommended ? "true" : "false";
+        json += ",";
+
+        json += "\"reserved\":";
+        json += pin.reserved ? "true" : "false";
+        json += ",";
+
+        json += "\"function\":\"";
+        json += pin.function;
+        json += "\",";
+
+        json += "\"restriction\":\"";
+        json += pin.restriction;
+        json += "\"";
     }
 
     void sendSettingsPage() {
@@ -131,80 +140,59 @@ private:
         html.reserve(3000);
 
         html += F(R"HTML(
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>ESP32 Controller Settings</title>
-    </head>
-    <body>
-
-        <h2>ESP32-C3 Controller</h2>
-
-        <form id="settings-form">
-
-            <p>
-                <label for="css-url">External CSS URL:</label><br>
-                <input
-                    type="url"
-                    id="css-url"
-                    required
-                    maxlength="255"
-                    style="width:100%;"
-                    value="
-    )HTML");
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ESP32 Controller Settings</title>
+</head>
+<body>
+    <h2>ESP32-C3 Controller</h2>
+    <form id="settings-form">
+        <p>
+            <label for="css-url">External CSS URL:</label><br>
+            <input type="url" id="css-url" required maxlength="255"
+                style="width:100%;" value="
+)HTML");
 
         html += escapeHtml(webSettings->getCssUrl());
 
         html += F(R"HTML(
-    ">
-            </p>
-
-            <p>
-                <label for="js-url">External JS URL:</label><br>
-                <input
-                    type="url"
-                    id="js-url"
-                    required
-                    maxlength="255"
-                    style="width:100%;"
-                    value="
-    )HTML");
+">
+        </p>
+        <p>
+            <label for="js-url">External JS URL:</label><br>
+            <input type="url" id="js-url" required maxlength="255"
+                style="width:100%;" value="
+)HTML");
 
         html += escapeHtml(webSettings->getJsUrl());
 
         html += F(R"HTML(
-    ">
-            </p>
-
-            <button type="submit">SAVE SETTINGS</button>
-
-            <p id="status" role="status"></p>
-
-        </form>
-
-        <p>
-            Settings are stored on device...
-            <a href="/dashboard">DASHBOARD →</a>
+">
         </p>
+        <button type="submit">SAVE SETTINGS</button>
+        <p id="status" role="status"></p>
+    </form>
 
-        <script>
-        document.getElementById('settings-form')
-            .addEventListener('submit', async function(event) {
+    <p>
+        Settings are stored on device...
+        <a href="/dashboard">DASHBOARD →</a>
+    </p>
 
+    <script>
+    document.getElementById('settings-form')
+        .addEventListener('submit', async function(event) {
             event.preventDefault();
 
             const status = document.getElementById('status');
-
             status.textContent = 'Saving...';
 
             try {
                 const response = await fetch('/api/web-settings', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({
                         css_url: document.getElementById('css-url').value.trim(),
                         js_url: document.getElementById('js-url').value.trim()
@@ -218,16 +206,14 @@ private:
                 }
 
                 status.textContent = 'Settings saved successfully.';
-
             } catch (error) {
                 status.textContent = error.message;
             }
         });
-        </script>
-
-    </body>
-    </html>
-    )HTML");
+    </script>
+</body>
+</html>
+)HTML");
 
         server.send(
             200,
@@ -317,11 +303,8 @@ private:
         );
 
         html += escapeHtml(webSettings->getCssUrl());
-
         html += F("\">");
-
         html += F("<script type=\"module\" src=\"");
-
         html += escapeHtml(webSettings->getJsUrl());
 
         html += F(
@@ -413,11 +396,7 @@ private:
 
         json += "}";
 
-        server.send(
-            200,
-            "application/json",
-            json
-        );
+        server.send(200, "application/json", json);
     }
 
     void sendGpioList() {
@@ -431,7 +410,7 @@ private:
         }
 
         String json;
-        json.reserve(1200);
+        json.reserve(2500);
 
         json += "{";
         json += "\"success\":true,";
@@ -443,16 +422,15 @@ private:
         bool firstPin = true;
 
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            const PinInfo& info = BOARD_PINS[i];
+
             GpioPinState state;
 
-            if (!gpioManager->getPinState(BOARD_PINS[i].gpio, state)) {
+            if (!gpioManager->getPinState(info.gpio, state)) {
                 continue;
             }
 
-            if (!firstPin) {
-                json += ",";
-            }
-
+            if (!firstPin) json += ",";
             firstPin = false;
 
             json += "{";
@@ -473,11 +451,17 @@ private:
 
             uint8_t value = 0;
 
-            if (state.configured && gpioManager->readPin(state.gpio, value)) {
+            if (!info.reserved &&
+                state.configured &&
+                gpioManager->readPin(state.gpio, value)) {
                 json += String(value);
             } else {
                 json += "null";
             }
+
+            json += ",";
+
+            appendPinMetadata(json, info);
 
             json += "}";
         }
@@ -485,11 +469,7 @@ private:
         json += "]";
         json += "}";
 
-        server.send(
-            200,
-            "application/json",
-            json
-        );
+        server.send(200, "application/json", json);
     }
 
     void handleNotFound() {
@@ -583,6 +563,28 @@ private:
         );
     }
 
+    void sendReservedError(uint8_t gpio) {
+        const PinInfo* pin = findBoardPin(gpio);
+
+        String json;
+        json.reserve(220);
+
+        json += "{";
+        json += "\"success\":false,";
+        json += "\"error\":{";
+        json += "\"code\":\"GPIO_RESERVED\",";
+        json += "\"message\":\"";
+
+        json += pin != nullptr
+            ? pin->restriction
+            : "GPIO is reserved";
+
+        json += "\"}";
+        json += "}";
+
+        server.send(409, "application/json", json);
+    }
+
     void setGpioMode(uint8_t gpio) {
         if (gpioManager == nullptr) {
             server.send(
@@ -599,6 +601,11 @@ private:
                 "application/json",
                 "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
             );
+            return;
+        }
+
+        if (isPinReserved(gpio)) {
+            sendReservedError(gpio);
             return;
         }
 
@@ -653,7 +660,6 @@ private:
         }
 
         String json;
-
         json.reserve(120);
 
         json += "{";
@@ -667,11 +673,7 @@ private:
         json += "\"configured\":true";
         json += "}";
 
-        server.send(
-            200,
-            "application/json",
-            json
-        );
+        server.send(200, "application/json", json);
     }
 
     void setGpioValue(uint8_t gpio) {
@@ -690,6 +692,11 @@ private:
                 "application/json",
                 "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
             );
+            return;
+        }
+
+        if (isPinReserved(gpio)) {
+            sendReservedError(gpio);
             return;
         }
 
@@ -767,7 +774,6 @@ private:
         }
 
         String json;
-
         json.reserve(100);
 
         json += "{";
@@ -780,11 +786,7 @@ private:
         json += "\"";
         json += "}";
 
-        server.send(
-            200,
-            "application/json",
-            json
-        );
+        server.send(200, "application/json", json);
     }
 
     void sendGpioPin(uint8_t gpio) {
@@ -806,6 +808,8 @@ private:
             return;
         }
 
+        const PinInfo* info = findBoardPin(gpio);
+
         GpioPinState state;
 
         if (!gpioManager->getPinState(gpio, state)) {
@@ -817,28 +821,14 @@ private:
             return;
         }
 
-        if (!state.configured) {
-            server.send(
-                409,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_CONFIGURED\",\"message\":\"GPIO is not configured\"}}"
-            );
-            return;
-        }
-
         uint8_t value = 0;
-
-        if (!gpioManager->readPin(gpio, value)) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_READ_FAILED\",\"message\":\"Failed to read GPIO\"}}"
-            );
-            return;
-        }
+        const bool valueValid =
+            !info->reserved &&
+            state.configured &&
+            gpioManager->readPin(gpio, value);
 
         String json;
-        json.reserve(120);
+        json.reserve(400);
 
         json += "{";
         json += "\"success\":true,";
@@ -848,18 +838,25 @@ private:
         json += "\"mode\":\"";
         json += ControllerGpioManager::modeToString(state.mode);
         json += "\",";
-        json += "\"configured\":true,";
+        json += "\"configured\":";
+        json += state.configured ? "true" : "false";
+        json += ",";
         json += "\"value\":";
-        json += String(value);
+
+        if (valueValid) {
+            json += String(value);
+        } else {
+            json += "null";
+        }
+
+        json += ",";
+
+        appendPinMetadata(json, *info);
+
         json += "}";
 
-        server.send(
-            200,
-            "application/json",
-            json
-        );
+        server.send(200, "application/json", json);
     }
-
 };
 
-#endif
+#endif // ESP32_C3_CONTROLLER_WEB_SERVER_MANAGER_H
