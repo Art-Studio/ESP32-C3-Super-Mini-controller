@@ -2,6 +2,8 @@
 #define ESP32_C3_CONTROLLER_GPIO_MANAGER_H
 
 #include <Arduino.h>
+
+#include "../config/Config.h"
 #include "../config/Pins.h"
 
 enum class GpioMode : uint8_t {
@@ -18,6 +20,14 @@ struct GpioPinState {
     bool configured;
 };
 
+typedef void (*GpioChangeCallback)(
+    const GpioPinState& state,
+    uint8_t value,
+    bool valueValid,
+    bool modeChanged,
+    bool valueChanged
+);
+
 class ControllerGpioManager {
 public:
     void begin() {
@@ -25,13 +35,61 @@ public:
             pinStates[i].gpio = BOARD_PINS[i].gpio;
             pinStates[i].mode = GpioMode::UNCONFIGURED;
             pinStates[i].configured = false;
+
+            lastValues[i] = 0;
+            valueValid[i] = false;
         }
 
+        lastUpdate = millis();
+
         Serial.println("[GPIO] Manager initialized.");
+
         Serial.printf(
             "[GPIO] Available pins: %u\n",
             static_cast<unsigned int>(BOARD_PIN_COUNT)
         );
+    }
+
+    void setChangeCallback(GpioChangeCallback callback) {
+        changeCallback = callback;
+    }
+
+    void pollChanges() {
+        const unsigned long now = millis();
+
+        if (now - lastUpdate < GPIO_UPDATE_INTERVAL_MS) {
+            return;
+        }
+
+        lastUpdate = now;
+
+        for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            if (!pinStates[i].configured) {
+                continue;
+            }
+
+            if (pinStates[i].mode == GpioMode::MODE_OUTPUT) {
+                continue;
+            }
+
+            uint8_t value = 0;
+
+            if (!readPin(pinStates[i].gpio, value)) {
+                continue;
+            }
+
+            if (!valueValid[i] || lastValues[i] != value) {
+                const bool changed =
+                    valueValid[i] && lastValues[i] != value;
+
+                lastValues[i] = value;
+                valueValid[i] = true;
+
+                if (changed) {
+                    notifyChange(i, value, false, true);
+                }
+            }
+        }
     }
 
     bool configurePin(uint8_t gpio, GpioMode mode) {
@@ -40,6 +98,10 @@ public:
         if (index < 0 || mode == GpioMode::UNCONFIGURED) {
             return false;
         }
+
+        const bool modeChanged =
+            !pinStates[index].configured ||
+            pinStates[index].mode != mode;
 
         switch (mode) {
             case GpioMode::MODE_INPUT:
@@ -66,6 +128,31 @@ public:
         pinStates[index].mode = mode;
         pinStates[index].configured = true;
 
+        uint8_t value = 0;
+
+        const bool valid = readPin(gpio, value);
+
+        const bool valueChanged =
+            valid &&
+            valueValid[index] &&
+            lastValues[index] != value;
+
+        if (valid) {
+            lastValues[index] = value;
+            valueValid[index] = true;
+        } else {
+            valueValid[index] = false;
+        }
+
+        if (modeChanged || valueChanged) {
+            notifyChange(
+                index,
+                value,
+                modeChanged,
+                valueChanged
+            );
+        }
+
         Serial.printf("[GPIO] GPIO%u configured.\n", gpio);
 
         return true;
@@ -81,7 +168,25 @@ public:
             return false;
         }
 
-        digitalWrite(gpio, value ? HIGH : LOW);
+        const uint8_t newValue = value ? HIGH : LOW;
+
+        const bool valueChanged =
+            !valueValid[index] ||
+            lastValues[index] != newValue;
+
+        digitalWrite(gpio, newValue);
+
+        lastValues[index] = newValue;
+        valueValid[index] = true;
+
+        if (valueChanged) {
+            notifyChange(
+                index,
+                newValue,
+                false,
+                true
+            );
+        }
 
         return true;
     }
@@ -137,6 +242,32 @@ public:
 
 private:
     GpioPinState pinStates[BOARD_PIN_COUNT];
+
+    uint8_t lastValues[BOARD_PIN_COUNT];
+    bool valueValid[BOARD_PIN_COUNT];
+
+    GpioChangeCallback changeCallback = nullptr;
+
+    unsigned long lastUpdate = 0;
+
+    void notifyChange(
+        size_t index,
+        uint8_t value,
+        bool modeChanged,
+        bool valueChanged
+    ) {
+        if (changeCallback == nullptr) {
+            return;
+        }
+
+        changeCallback(
+            pinStates[index],
+            value,
+            true,
+            modeChanged,
+            valueChanged
+        );
+    }
 
     int findPinIndex(uint8_t gpio) const {
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
