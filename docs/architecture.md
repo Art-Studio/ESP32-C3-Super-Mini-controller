@@ -2,291 +2,192 @@
 
 ## 1. Overview
 
-ESP32-C3 Super Mini Controller is a modular Wi-Fi controller. The firmware separates hardware operations, communication services and the web user interface.
+The ESP32-C3 acts as the device backend. It manages Wi-Fi, HTTP and WebSocket services, stores web settings in NVS, exposes system/GPIO functionality through REST, publishes real-time state notifications, and serves an embedded settings page plus a dashboard HTML shell.
 
-The ESP32-C3 acts as the device backend:
-
-- Manages Wi-Fi and the HTTP server.
-- Stores web resource settings in NVS.
-- Exposes system and GPIO functionality through a REST API.
-- Serves a small embedded settings page and a dashboard HTML shell.
-
-The dashboard frontend is loaded by the browser from externally hosted CSS and JavaScript URLs. The ESP32 does not fetch or store these frontend files.
+The browser loads dashboard CSS and JavaScript from externally hosted URLs. The ESP32 does not fetch or store those frontend files.
 
 ## 2. Architecture Layers
 
-### 2.1 Hardware Layer
+### 2.1 Hardware layer
 
-Responsible for direct interaction with ESP32-C3 hardware.
+`ControllerGpioManager` owns GPIO configuration, digital reads/writes, state tracking and a change callback.
 
-Implemented:
-
-- **GPIO Manager** — pin mode configuration and digital input/output operations.
-
-Supported GPIO modes:
-
+Supported modes:
 - `INPUT`
 - `OUTPUT`
 - `INPUT_PULLUP`
 - `INPUT_PULLDOWN`
 
-The manager tracks configured pin modes and states. GPIO10 has been tested in `OUTPUT` mode (`HIGH`/`LOW`) and `INPUT` mode. Pull-up and pull-down modes are implemented but still require electrical hardware testing.
+GPIO10 has been tested in OUTPUT (`HIGH`/`LOW`) and INPUT modes. Pull-up and pull-down electrical behavior still requires hardware testing.
 
-Planned hardware modules:
+**Polling limitation:** `pollChanges()` exists in `GpioManager`, but the current main `loop()` does not call it. Physical input transitions are therefore not yet confirmed to generate WebSocket events. REST-triggered changes have been verified.
 
-- ADC Manager
-- PWM Manager
-- I2C Manager
-- SPI Manager
+### 2.2 Settings layer
 
-### 2.2 Application and Settings Layer
-
-Implemented:
-
-- **Web Settings Manager** — loads, validates and saves external CSS/JavaScript URLs using ESP32 Preferences (NVS).
-
-NVS configuration:
-
+`ControllerWebSettings` stores external resource URLs using ESP32 Preferences (NVS):
 - Namespace: `web-ui`
-- Key `css_url`: external stylesheet URL.
-- Key `js_url`: external JavaScript URL.
-- Maximum URL length: 255 characters.
-- Accepted schemes: `http://` and `https://`.
+- `css_url`: stylesheet URL
+- `js_url`: JavaScript URL
+- Maximum URL length: 255 characters
+- Accepted schemes: `http://` and `https://`
 
-Default resource URLs:
+Default URLs:
 
 ```text
-https://my.dir.md/esp32-c3-super-mini-tmp/web.css
-https://my.dir.md/esp32-c3-super-mini-tmp/web.js
+https://cdn.jsdelivr.net/gh/Art-Studio/ESP32-C3-Super-Mini-controller@latest/web/web.css
+https://cdn.jsdelivr.net/gh/Art-Studio/ESP32-C3-Super-Mini-controller@latest/web/web.js
 ```
 
-The settings manager avoids NVS writes when the submitted values have not changed. It validates URL scheme, length, hostname presence and disallowed characters. This is basic input validation, not a complete URL or host security policy.
+### 2.3 Communication layer
 
-Planned application services:
+The services are separate:
 
-- Configuration Manager
-- System Manager
-- Authentication Manager
-- Event Manager
+| Service | Port | Responsibility |
+|---|---:|---|
+| HTTP (`WebServer`) | 80 | Settings, REST API, dashboard shell |
+| WebSocket (`WebSocketsServer`) | 81 | Initial state and live notifications |
 
-### 2.3 Communication Layer
-
-The HTTP server uses the Arduino `WebServer` library and listens on the configured `WEB_SERVER_PORT` (currently `80`).
-
-#### Web settings and dashboard routes
-
-| Method | Endpoint | Behavior |
-|---|---|---|
-| `GET` | `/` | Returns the embedded settings page with the current CSS and JS URLs |
-| `POST` | `/api/web-settings` | Accepts JSON, validates both URLs and stores changed values in NVS |
-| `GET` | `/dashboard` | Returns an HTML document referencing the configured stylesheet and script |
-
-The settings endpoint expects a JSON body:
-
-```json
-{
-  "css_url": "https://example.com/controller.css",
-  "js_url": "https://example.com/controller.js"
-}
-```
-
-Successful save response:
-
-```json
-{
-  "success": true,
-  "message": "Settings saved"
-}
-```
-
-Invalid JSON, missing fields or invalid URLs return HTTP `400`. An unavailable settings manager returns `503`; an NVS save failure returns `500`.
-
-The settings page is embedded in firmware and remains available independently of the external dashboard host. The dashboard page is only a shell: if its external CSS or JavaScript host is unavailable, the interface may not render or initialize.
-
-#### System routes
+#### HTTP routes
 
 | Method | Endpoint | Purpose |
 |---|---|---|
+| `GET` | `/` | Embedded settings page |
+| `POST` | `/api/web-settings` | Validate and save CSS/JS URLs |
+| `GET` | `/dashboard` | HTML shell with external assets |
 | `GET` | `/api/health` | Health status |
-| `GET` | `/api/system` | Device and system information |
+| `GET` | `/api/system` | Device/system information |
+| `GET` | `/api/gpio` | List exposed pins |
+| `GET` | `/api/gpio/{pin}` | Read configured pin |
+| `PUT` | `/api/gpio/{pin}/mode` | Configure pin mode |
+| `PUT` | `/api/gpio/{pin}/value` | Set output value |
 
-`GET /api/health` returns a small JSON status object.
-
-`GET /api/system` reports:
-
-- Device name.
-- Firmware version.
-- Uptime in seconds.
-- Wi-Fi enabled and connected state.
-- IP address and RSSI when connected.
-- Number of exposed GPIO pins.
-
-#### GPIO REST API
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/api/gpio` | List exposed GPIO pins and their states |
-| `GET` | `/api/gpio/{pin}` | Read a configured GPIO |
-| `PUT` | `/api/gpio/{pin}/mode` | Configure GPIO mode |
-| `PUT` | `/api/gpio/{pin}/value` | Set GPIO output value |
-
-GPIO mode request:
+Mode request:
 
 ```json
-{
-  "mode": "OUTPUT"
-}
+{"mode":"OUTPUT"}
 ```
 
 Supported modes: `INPUT`, `OUTPUT`, `INPUT_PULLUP`, `INPUT_PULLDOWN`.
 
-GPIO value request:
+Value request:
 
 ```json
-{
-  "value": "HIGH"
-}
+{"value":"HIGH"}
 ```
 
 Supported values: `HIGH` and `LOW`.
 
-The GPIO list response contains `success`, `count` and a `pins` array. Each pin entry includes its GPIO number, mode, configured state and current value (or `null` when unavailable).
+GPIO list entries contain `gpio`, `mode`, `configured` and `value`. Unavailable values are represented by `null`.
 
-The individual GPIO endpoint returns the configured pin's mode, configured state and digital value.
+#### WebSocket protocol
 
-Typical GPIO API status codes:
+Connect using:
 
-- `200` — successful request.
-- `400` — invalid GPIO number, JSON body, mode or value.
-- `404` — endpoint or exposed GPIO not found.
-- `405` — unsupported HTTP method for a recognized GPIO route.
-- `409` — GPIO is not configured or its mode conflicts with the requested operation.
-- `500` — GPIO manager or hardware operation error.
+```javascript
+const ws = new WebSocket('ws://<device-ip>:81');
+ws.onmessage = event => {
+    const message = JSON.parse(event.data);
+    console.log(message);
+};
+```
 
-GPIO error responses use a JSON structure similar to:
+**`initial_state`** is sent individually after a client connects. Its `data` object contains:
+- `system`: device, firmware version, uptime and Wi-Fi state.
+- `gpio`: available pin count and the exposed pin list.
+
+**`gpio_changed`** is broadcast to connected clients when the GPIO Manager reports a pin configuration/value change:
 
 ```json
 {
-  "success": false,
-  "error": {
-    "code": "GPIO_NOT_CONFIGURED",
-    "message": "GPIO is not configured"
+  "event": "gpio_changed",
+  "data": {
+    "gpio": 10,
+    "mode": "OUTPUT",
+    "configured": true,
+    "value": 0,
+    "mode_changed": false,
+    "value_changed": true
   }
 }
 ```
 
-### 2.4 User Interface Layer
+`value` is `0` for LOW, `1` for HIGH, or `null` when unavailable. The two flags identify whether mode or value changed.
 
-The user interface has two parts.
+The GPIO callback uses a function pointer plus context pointer. This avoids converting a capturing lambda to a plain function pointer and does not require `std::function`.
 
-**Embedded settings page**
+Heartbeat configuration:
+- Ping interval: `15000` ms.
+- Pong timeout: `3000` ms.
+- Disconnect after `2` failed checks.
 
-- Served by `GET /`.
-- Contains CSS and JavaScript URL fields.
-- Sends settings to `POST /api/web-settings`.
-- Includes a link to `/dashboard`.
-- Does not depend on the external frontend host.
+WebSocket carries notifications, not commands. Clients continue to use REST for GPIO reads and writes.
 
-**External dashboard**
+### 2.4 User interface layer
 
-- Served as an HTML shell by `GET /dashboard`.
-- Loads the configured CSS and JavaScript in the user's browser.
-- Uses the controller REST API for device information and GPIO operations.
-- Frontend assets are hosted separately from the firmware.
+The embedded settings page is served by `GET /` and works independently of the external frontend host. The dashboard shell is served by `GET /dashboard`, loads configured external assets, and uses REST for commands/data. It can use WebSocket for real-time updates.
 
-The external frontend is not yet included in the repository's current firmware tree.
+The frontend WebSocket integration is not yet complete.
 
-## 3. Communication Flow
+## 3. Communication flow
 
 ```text
-                         ┌──────────────────────────┐
-                         │ Browser                  │
-                         │                          │
-                         │ Embedded Settings Page   │
-                         │ External Dashboard UI   │
-                         └────────────┬─────────────┘
-                                      │
-                    ┌─────────────────┴──────────────────┐
-                    │                                    │
-             GET /dashboard                     REST API requests
-                    │                                    │
-           CSS / JS loaded by browser                    │
-           from configured host                          │
-                                                         ▼
-                                              ┌────────────────────┐
-                                              │ ESP32 HTTP Server  │
-                                              └─────────┬──────────┘
-                                                        │
-                                           ┌────────────┴──────────┐
-                                           │                       │
-                                    Web Settings Manager     GPIO Manager
-                                           │                       │
-                                          NVS                  ESP32-C3 GPIO
+Browser
+  ├── HTTP :80
+  │     ├── Settings page / save
+  │     ├── Dashboard shell
+  │     └── REST API ───────────────┐
+  │                                 ▼
+  └── WebSocket :81          ESP32 communication services
+        ├── initial_state           │
+        └── gpio_changed ◄── callback
+                                   │
+                              GPIO Manager
+                                   │
+                              ESP32-C3 GPIO
 ```
 
-The GPIO Manager owns GPIO configuration and operations. HTTP handlers validate requests and call the manager; they do not implement GPIO hardware control independently.
+The GPIO Manager owns hardware operations. HTTP handlers validate requests and call the manager. The WebSocket manager subscribes through the GPIO callback and broadcasts notifications.
 
-The web server receives references to the Wi-Fi Manager, GPIO Manager and Web Settings Manager through dependency injection.
-
-## 4. Current Implementation and Verification
+## 4. Implementation and verification
 
 Implemented:
+- Wi-Fi connection/reconnection.
+- HTTP server and REST API.
+- Embedded settings page, NVS persistence and dashboard shell.
+- WebSocket server on port 81 and heartbeat.
+- Per-client `initial_state`.
+- GPIO change callback and broadcast `gpio_changed`.
+- GPIO10 REST output switching and input reading.
 
-- Wi-Fi station connection and automatic reconnection.
-- Manual Wi-Fi enable/disable through Serial Monitor commands.
-- HTTP server startup.
-- Embedded web settings page.
-- Saving external CSS and JavaScript URLs to NVS.
-- Dashboard HTML shell with external resource references.
-- Health endpoint: `GET /api/health`.
-- System information endpoint: `GET /api/system`.
-- GPIO Manager initialization.
-- GPIO REST API:
-  - Listing exposed GPIO pins.
-  - Reading configured GPIO state.
-  - Configuring GPIO modes.
-  - Setting output values to `HIGH` and `LOW`.
-  - Validation of GPIO numbers, request bodies and supported values.
-  - Handling unsupported methods and invalid endpoint paths.
-  - JSON error responses.
-- GPIO10 output switching and input reading.
+Verified by the user:
+- Browser WebSocket connection.
+- Initial state containing system, Wi-Fi and GPIO information.
+- GPIO10 switched LOW and HIGH through REST.
+- Matching `gpio_changed` events with correct `value`, `mode_changed` and `value_changed`.
 
-The user has confirmed that the web settings and dashboard shell work on the device. GPIO REST API functional endpoint tests have also passed.
+Not yet verified:
+- Physical input transitions through `pollChanges()`; the main loop currently does not call it.
+- Electrical behavior of INPUT_PULLUP and INPUT_PULLDOWN.
+- Dashboard frontend WebSocket integration.
 
-Still requiring hardware verification:
+## 5. Security
 
-- Electrical behavior of `INPUT_PULLUP`.
-- Electrical behavior of `INPUT_PULLDOWN`.
+REST and WebSocket currently have no authentication or authorization. Any reachable client may issue GPIO commands or receive broadcast state updates. Keep the controller on a trusted network until access control is implemented.
 
-## 5. Security Considerations
+External JavaScript is trusted code and can call the controller API. Configure only trusted sources. Do not commit credentials or API secrets.
 
-- The current REST API has no authentication or authorization. Any client able to reach the HTTP server may be able to operate exposed GPIO endpoints.
-- Keep the controller on a trusted network until authentication is implemented.
-- The external JavaScript URL is a trust boundary. Loaded JavaScript runs in the browser and can call the controller API. Configure only trusted resources.
-- URL validation and HTML escaping protect basic input/rendering paths, but do not make an untrusted JavaScript source safe.
-- Do not place credentials or API secrets in source control.
+## 6. Hardware safety
 
-Planned security work:
-
-- API token authentication.
-- More explicit access control for state-changing API operations.
-
-## 6. Hardware Safety
-
-- Validate GPIO numbers against the board pin map before configuring pins.
+- Validate GPIO numbers against the board pin map.
 - Prevent conflicting peripheral assignments.
-- Use safe initial output states.
 - Respect ESP32-C3 pin restrictions.
-- Do not assume every GPIO supports every peripheral function.
-- ESP32-C3 GPIO uses 3.3 V logic. Never apply 5 V directly to a GPIO.
-- Treat strapping pins, UART pins, JTAG-capable pins and board-specific onboard functions with care.
+- GPIO logic is 3.3 V; never apply 5 V directly.
+- Treat strapping, UART, JTAG and board-specific pins with care.
 
-## 7. Development Principles
+## 7. Development principles
 
-- Modular architecture.
-- Separation of hardware and communication logic.
-- JSON-based REST API.
-- External frontend communicates with the controller through documented endpoints.
-- Non-blocking operations where practical.
-- Validate hardware behavior before exposing new features through APIs.
-- No credentials or API secrets in source control.
+- Modular architecture and separation of hardware/communication logic.
+- REST for commands and requested state.
+- WebSocket for real-time notifications.
+- Keep hardware operations inside GPIO/peripheral managers.
+- Verify hardware behavior before exposing new features.

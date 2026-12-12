@@ -15,10 +15,8 @@ This roadmap distinguishes implemented functionality from features that still re
 ## Phase 2 — GPIO Control
 
 - [x] Implement GPIO Manager.
-- [x] Support `INPUT` mode.
-- [x] Support `OUTPUT` mode.
-- [x] Implement `INPUT_PULLUP` mode (hardware verification pending).
-- [x] Implement `INPUT_PULLDOWN` mode (hardware verification pending).
+- [x] Support `INPUT` and `OUTPUT` modes.
+- [x] Implement `INPUT_PULLUP` and `INPUT_PULLDOWN` modes (hardware verification pending).
 - [x] Implement digital GPIO read/write methods.
 - [x] Verify GPIO10 output switching (`HIGH`/`LOW`).
 - [x] Verify GPIO10 input reading.
@@ -48,9 +46,15 @@ This roadmap distinguishes implemented functionality from features that still re
 
 ## Phase 4 — Real-time Communication
 
-- [ ] Implement WebSocket server.
-- [ ] Send GPIO state updates.
-- [ ] Update web interface without page reload.
+- [x] Implement WebSocket server on port `81`.
+- [x] Send `initial_state` to newly connected clients.
+- [x] Implement GPIO change callback in GPIO Manager.
+- [x] Broadcast `gpio_changed` events to connected clients.
+- [x] Verify GPIO10 LOW/HIGH events through REST API commands.
+- [ ] Call GPIO input polling from the main loop and verify physical input events.
+- [ ] Integrate WebSocket client into the external dashboard frontend.
+- [ ] Synchronize dashboard GPIO state without periodic REST polling.
+- [ ] Add real-time Wi-Fi/system status events.
 
 ## Phase 5 — ADC and PWM
 
@@ -69,6 +73,7 @@ This roadmap distinguishes implemented functionality from features that still re
 
 - [ ] Implement API token authentication.
 - [ ] Define authorization rules for state-changing endpoints.
+- [ ] Define WebSocket access control.
 - [ ] Implement MQTT.
 - [ ] Add Home Assistant integration.
 - [ ] Create OpenAPI documentation.
@@ -76,12 +81,16 @@ This roadmap distinguishes implemented functionality from features that still re
 ## Phase 8 — Testing and Documentation
 
 - [ ] Verify pull-up and pull-down electrical behavior.
-- [ ] Test WebSocket communication.
+- [x] Test WebSocket connection and initial state.
+- [x] Test WebSocket GPIO change events.
+- [ ] Test physical GPIO input event delivery.
 - [ ] Test remaining hardware functions.
-- [ ] Complete API documentation.
+- [ ] Complete API and WebSocket protocol documentation.
 - [ ] Prepare installation instructions.
 - [ ] Document external dashboard deployment and update procedure.
 
 ## Next Development Step
 
-Implement the external dashboard frontend (`web.css` and `web.js`) using the existing REST API. Keep GPIO hardware operations inside the GPIO Manager; the frontend must communicate with the controller through HTTP endpoints rather than attempting to access hardware directly.
+Integrate the WebSocket client into the external dashboard frontend. Use REST for initial/requested data and GPIO commands, then process WebSocket events to keep the interface synchronized without unnecessary polling.
+
+Before relying on physical input notifications, add `gpioManager.pollChanges()` to the main application loop and verify it with an actual input signal.
