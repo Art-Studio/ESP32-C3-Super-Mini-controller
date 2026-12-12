@@ -3,7 +3,11 @@ import { initTabs } from './tabs.js';
 import { connectWebSocket } from './websocket.js';
 
 import { renderSystem } from './modules/system.js';
-import { refreshGpio } from './modules/gpio.js';
+import {
+    refreshGpio,
+    renderGpio,
+    updateGpioPin
+} from './modules/gpio.js';
 import { renderNetwork } from './modules/network.js';
 import { renderPeripherals } from './modules/peripherals.js';
 import { renderAbout } from './modules/about.js';
@@ -123,14 +127,34 @@ export function initApp() {
             switch (message.event) {
                 case 'initial_state':
                     console.info('[Dashboard] Initial state received');
+
+                    if (Array.isArray(message.data?.gpio?.pins)) {
+                        renderGpio(
+                            panel('gpio'),
+                            message.data.gpio.pins
+                        );
+                    }
+
                     break;
 
                 case 'gpio_changed':
-                    console.info('[Dashboard] GPIO changed:', message.data);
+                    updateGpioPin(
+                        panel('gpio'),
+                        message.data
+                    );
+
+                    console.debug(
+                        '[Dashboard] GPIO updated:',
+                        message.data
+                    );
+
                     break;
 
                 default:
-                    console.warn('[Dashboard] Unknown WebSocket event:', message);
+                    console.warn(
+                        '[Dashboard] Unknown WebSocket event:',
+                        message
+                    );
             }
         }
     });
