@@ -3,7 +3,7 @@
 
 #define DEVICE_NAME "ESP32-C3 Controller"
 
-#define FIRMWARE_VERSION "0.1.0"
+#define FIRMWARE_VERSION "0.1.1"
 
 #define WIFI_CONNECT_TIMEOUT_MS 20000
 
