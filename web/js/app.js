@@ -4,7 +4,6 @@ import { connectWebSocket } from './websocket.js';
 
 import { renderSystem } from './modules/system.js';
 import {
-    refreshGpio,
     renderGpio,
     updateGpioPin
 } from './modules/gpio.js';
@@ -97,8 +96,6 @@ export function initApp() {
             renderSystem(panel('system'), system);
             renderNetwork(panel('network'), system);
             renderAbout(panel('about'), system);
-
-            await refreshGpio(panel('gpio'));
 
             apiConnected = true;
             updateConnectionStatus();
