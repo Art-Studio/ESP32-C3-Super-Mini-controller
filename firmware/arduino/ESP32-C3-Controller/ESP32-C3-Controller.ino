@@ -9,11 +9,13 @@
 #include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
 #include "core/WebServerManager.h"
+#include "core/WebSocketManager.h"
 
 ControllerGpioManager gpioManager;
 ControllerWebSettings webSettings;
 ControllerWiFiManager wifiManager;
 ControllerWebServer webServer;
+ControllerWebSocket webSocket;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -132,10 +134,16 @@ void setup() {
     webSettings.begin();
 
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
+
     webServer.begin(
         wifiManager,
         gpioManager,
         webSettings
+    );
+
+    webSocket.begin(
+        wifiManager,
+        gpioManager
     );
 
     Serial.println("[SYSTEM] Initialization completed.");
@@ -149,6 +157,7 @@ void loop() {
 
     wifiManager.loop();
     webServer.loop();
+    webSocket.loop();
 
     if (currentMillis - lastStatusUpdate >=
         SYSTEM_INFO_UPDATE_INTERVAL_MS) {
