@@ -553,24 +553,13 @@ private:
         const uint64_t duration =
             request["duration_seconds"].as<uint64_t>();
 
-        if (duration == 0 ||
-            duration > UINT64_MAX / 1000000ULL) {
+        if (duration == 0 || duration > 86400) {
 
             ControllerJson::sendError(
                 server,
                 400,
                 "INVALID_DURATION",
                 "Invalid Deep Sleep duration"
-            );
-            return;
-        }
-
-        if (digitalRead(DEEP_SLEEP_GPIO) == LOW) {
-            ControllerJson::sendError(
-                server,
-                409,
-                "WAKE_BUTTON_PRESSED",
-                "Release GPIO0 button before entering Deep Sleep"
             );
             return;
         }
