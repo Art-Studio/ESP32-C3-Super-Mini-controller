@@ -1,21 +1,25 @@
 # ESP32-C3 Super Mini Controller
 
-A modular Wi-Fi controller for the ESP32-C3 Super Mini. The firmware provides Wi-Fi connectivity, an HTTP REST API, WebSocket notifications, hardware-aware GPIO management, External Software Reset, and a browser dashboard loaded from configurable external assets.
+A modular Wi-Fi controller for the ESP32-C3 Super Mini. The firmware provides Wi-Fi connectivity and power management, an HTTP REST API, WebSocket notifications, hardware-aware GPIO management, External Software Reset, onboard LED testing, and configurable Deep Sleep.
 
 - Firmware version: `0.1.2`
 - HTTP server: port `80`
 - WebSocket server: port `81`
 - Framework: Arduino Core for ESP32
-- Board profile: `ESP32C3 Dev Module`
+- Tested Arduino IDE board profile: `ESP32C3 Dev Module`
+- Tested Arduino-ESP32 Core: `4.0.0`
 
 ## Features
 
-### Connectivity and system
+### Connectivity and power management
 
 - Wi-Fi station connection and automatic reconnection.
-- HTTP settings page and dashboard shell.
-- REST endpoints for health, system information, GPIO and system control.
-- WebSocket initial-state synchronization and live GPIO/Reset notifications.
+- Configurable Wi-Fi Modem Sleep, enabled by default.
+- Wi-Fi Sleep setting persisted in Preferences (NVS).
+- Controlled Wi-Fi shutdown before Deep Sleep.
+- Configurable Deep Sleep duration from 1 to 86400 seconds through REST API and Dashboard.
+- Deep Sleep wake-up by timer or active-LOW button on GPIO0.
+- Normal boot sequence after wake-up; Wi-Fi and network services initialize again.
 
 ### GPIO
 
@@ -25,30 +29,52 @@ A modular Wi-Fi controller for the ESP32-C3 Super Mini. The firmware provides Wi
 - Hardware metadata exposed through REST and WebSocket.
 - Recommended, restricted and reserved pin identification.
 - GPIO9 permanently reserved for the BOOT function.
-- GPIO10 reserved at runtime while External Software Reset is enabled.
+- GPIO0 used by External Software Reset when enabled and by Deep Sleep wake-up.
+- GPIO10 available for ordinary GPIO use.
 
 GPIO input polling is performed by `GpioManager.pollChanges()` from the main loop. The polling interval is configured by `GPIO_UPDATE_INTERVAL_MS` in `config/Config.h`.
 
-### External Software Reset (GPIO10)
+### External Software Reset (GPIO0)
 
 External Software Reset is enabled by default and its state is stored in ESP32 Preferences (NVS).
 
-- GPIO: `10`
+- GPIO: `0`
 - Active level: `LOW`
 - Input mode while enabled: `INPUT_PULLUP`
 - Debounce interval: `50 ms`
-- A LOW signal that remains stable through debounce requests `ESP.restart()`.
+- A stable LOW signal requests `ESP.restart()`.
 - The feature can be enabled or disabled through the Dashboard or REST API.
-- While enabled, GPIO10 is runtime-reserved and cannot be configured as a normal GPIO.
-- Disabling the feature releases GPIO10 for ordinary GPIO use.
+- While enabled, GPIO0 is runtime-reserved and cannot be configured as a normal GPIO.
+- When disabled, GPIO0 is released for ordinary GPIO use, except while Deep Sleep is being prepared/entered.
 
-Connect an external momentary switch between GPIO10 and GND to request a software restart. Do not apply 5 V to the pin.
+Connect a momentary switch between GPIO0 and GND to request a software restart. The same physical input is used to wake the device from Deep Sleep. Do not apply 5 V to the pin.
 
-### GPIO hardware policy
+### Deep Sleep
+
+The Dashboard and REST API schedule Deep Sleep for a caller-specified duration.
+
+- Endpoint: `POST /api/system/deep-sleep`
+- Duration: integer seconds, `1`–`86400`.
+- Timer wake-up is enabled for the requested duration.
+- GPIO0 LOW wake-up is enabled.
+- GPIO0 is reserved by the Deep Sleep manager while preparing for sleep, even if External Software Reset is disabled.
+- The controller checks that the GPIO0 button is released before entering sleep.
+- The HTTP response is sent before the controller shuts down the HTTP server and Wi-Fi.
+- After wake-up, ESP32-C3 performs a normal boot; runtime state is initialized again and NVS settings are restored by their managers.
+
+### Onboard LED test
+
+- LED test uses GPIO8.
+- The test blinks the pin four times.
+- GPIO8 is temporarily reserved during the test.
+- The test does not take over a pin already configured by the user or reserved by another function.
+- GPIO8 is returned to input/high-impedance mode after the test.
+
+## GPIO hardware policy
 
 | GPIO | Hardware function | Controller policy |
 |---|---|---|
-| GPIO0 | ADC1_CH0 / GPIO | Recommended |
+| GPIO0 | ADC1_CH0 / External Software Reset / Deep Sleep wake-up | Runtime-reserved while Reset is enabled; temporarily reserved for Deep Sleep |
 | GPIO1 | ADC1_CH1 / GPIO | Recommended |
 | GPIO2 | ADC1_CH2 / strapping | Available with warning |
 | GPIO3 | ADC1_CH3 / GPIO | Recommended |
@@ -56,15 +82,16 @@ Connect an external momentary switch between GPIO10 and GND to request a softwar
 | GPIO5 | ADC2_CH0 / JTAG | Available with warning |
 | GPIO6 | JTAG | Available with warning |
 | GPIO7 | JTAG | Available with warning |
-| GPIO8 | Strapping / possible onboard LED | Available with warning |
+| GPIO8 | Strapping / possible onboard LED | Available with warning; temporarily reserved during LED test |
 | GPIO9 | BOOT button / strapping | Permanently reserved |
-| GPIO10 | General-purpose GPIO / External Software Reset | Reserved while Reset is enabled |
+| GPIO10 | General-purpose GPIO | Available |
 | GPIO20 | UART0 RX | Available with warning |
 | GPIO21 | UART0 TX | Available with warning |
 
 Important hardware notes:
 
 - GPIO9 is reserved; normal GPIO configuration, reading and writing are disabled.
+- GPIO0 has two system functions: External Software Reset and Deep Sleep wake-up.
 - GPIO2 and GPIO8 are strapping pins. External circuits can affect boot behavior.
 - GPIO4–GPIO7 have JTAG-related functions.
 - GPIO8 may be connected to an onboard LED, depending on board revision.
@@ -87,7 +114,11 @@ All API routes use HTTP on port `80`. JSON request bodies must use `Content-Type
 | `PUT` | `/api/gpio/{pin}/value` | Set output to `HIGH` or `LOW` |
 | `GET` | `/api/system/reset` | Get External Software Reset state |
 | `PUT` | `/api/system/reset` | Enable or disable External Software Reset |
+| `GET` | `/api/system/wifi-sleep` | Get Wi-Fi Modem Sleep state |
+| `PUT` | `/api/system/wifi-sleep` | Enable or disable Wi-Fi Modem Sleep |
+| `POST` | `/api/system/led-test` | Start onboard LED test on GPIO8 |
 | `POST` | `/api/system/restart` | Schedule a software restart |
+| `POST` | `/api/system/deep-sleep` | Schedule Deep Sleep |
 | `POST` | `/api/web-settings` | Save external CSS/JavaScript URLs |
 
 The embedded settings page is available at `/`, and the dashboard shell at `/dashboard`.
@@ -110,18 +141,6 @@ Supported output request:
 
 Supported values: `HIGH` and `LOW`.
 
-### GPIO metadata
-
-GPIO responses include:
-
-- `gpio`, `mode`, `configured`, `value`
-- `label`, `flags`, `recommended`, `reserved`
-- `function`, `restriction`
-
-`value` is `0` for LOW, `1` for HIGH, or `null` when unavailable or not applicable. GPIO9 always reports a null value. GPIO10 reports reserved metadata and a null value while External Software Reset is enabled.
-
-The GPIO list response has a `count` field and a `pins` array. `/api/system` and WebSocket `initial_state` report `gpio.available_count`.
-
 ### External Software Reset API
 
 Get current state:
@@ -141,7 +160,56 @@ Content-Type: application/json
 
 The response contains `success`, `enabled` and `gpio`. The setting is persisted in NVS under namespace `external-reset`, key `enabled`; the default is `true` when no value has been saved.
 
-Schedule a software restart:
+### Wi-Fi Modem Sleep API
+
+Get current state:
+
+```http
+GET /api/system/wifi-sleep
+```
+
+Enable or disable:
+
+```http
+PUT /api/system/wifi-sleep
+Content-Type: application/json
+
+{"enabled":true}
+```
+
+The setting is stored in NVS under namespace `wifi-power`, key `sleep_enabled`. The default is `true`. This setting controls Wi-Fi modem power saving while the device is connected; it is separate from Deep Sleep.
+
+### Onboard LED test API
+
+```http
+POST /api/system/led-test
+```
+
+A successful request returns HTTP `202 Accepted` when the GPIO8 test has been started. The test is asynchronous and completes after four blinks.
+
+### Deep Sleep API
+
+Schedule Deep Sleep:
+
+```http
+POST /api/system/deep-sleep
+Content-Type: application/json
+
+{"duration_seconds":300}
+```
+
+A successful request returns HTTP `202 Accepted` and indicates that Deep Sleep is scheduled. The accepted duration is an integer from `1` through `86400` seconds.
+
+The controller waits briefly so the response can reach the client, then stops the HTTP server, disables Wi-Fi and enters Deep Sleep. Wake-up sources are:
+
+- Timer: the requested duration.
+- GPIO0: active LOW, using a momentary switch to GND.
+
+If GPIO0 is already LOW when the controller prepares to sleep, the transition is rejected so the device does not immediately wake again. GPIO0 must be released before the sleep request is processed.
+
+After either wake-up source triggers, the chip restarts through the normal boot sequence. This is expected Deep Sleep behavior; it does not resume the previous execution context.
+
+### Restart API
 
 ```http
 POST /api/system/restart
@@ -158,7 +226,7 @@ Most REST API errors use this structure:
   "success": false,
   "error": {
     "code": "GPIO_RESERVED",
-    "message": "Reserved for the BOOT function. GPIO configuration is disabled."
+    "message": "GPIO is temporarily reserved by a system function."
   }
 }
 ```
@@ -184,7 +252,7 @@ Use `wss://` when the deployment provides a secure WebSocket endpoint.
 
 - `initial_state` — sent to a client after connection. Its `data` contains `system` (including Wi-Fi and Reset state) and `gpio` (available count and pin list).
 - `gpio_changed` — broadcast when a GPIO mode or value changes. Includes state, hardware metadata and `mode_changed` / `value_changed` flags.
-- `reset_changed` — broadcast when External Software Reset is enabled or disabled. Includes `enabled` and `gpio`. A corresponding `gpio_changed` event updates GPIO10 reservation metadata.
+- `reset_changed` — broadcast when External Software Reset is enabled or disabled. Includes `enabled` and `gpio`. A corresponding `gpio_changed` event updates GPIO0 reservation metadata.
 
 Reserved pins report `value: null`.
 
@@ -194,7 +262,7 @@ Heartbeat configuration:
 - Pong timeout: 3 seconds.
 - Disconnect after 2 consecutive heartbeat failures.
 
-WebSocket is used for state synchronization and notifications; GPIO commands and Reset configuration use REST.
+WebSocket is used for state synchronization and notifications; GPIO commands and system configuration use REST.
 
 ## Dashboard and frontend
 
@@ -231,7 +299,7 @@ web/
         └── about.js
 ```
 
-The Dashboard uses REST for requested system data and commands, and WebSocket for GPIO and Reset updates. System information is refreshed by the frontend every 5 seconds. The WebSocket client reconnects with an increasing delay, up to 30 seconds.
+The Dashboard uses REST for system data and commands, and WebSocket for GPIO and Reset updates. System information is refreshed every 5 seconds. The System panel is rendered once and subsequent refreshes update its dynamic fields without replacing the panel, preserving user input such as the Deep Sleep duration field. The WebSocket client reconnects with an increasing delay, up to 30 seconds.
 
 ## Setup and development
 
@@ -248,27 +316,30 @@ The project is based on 3.3 V logic. Never apply 5 V directly to ESP32-C3 GPIO p
 
 ## Documentation
 
-- `docs/architecture.md` — firmware layers, REST contract, WebSocket protocol and data flow.
-- `docs/hardware.md` — board pinout, GPIO restrictions and electrical safety.
+- `docs/architecture.md` — firmware layers, REST contract, WebSocket protocol, power managers and data flow.
+- `docs/hardware.md` — board pinout, GPIO assignments, wake-up wiring and electrical safety.
 - `docs/roadmap.md` — implementation and verification status.
 
 ## Development status
 
-Implemented:
+Implemented and verified:
 
-- Wi-Fi connection and reconnection.
+- Wi-Fi connection, automatic reconnection and configurable Modem Sleep.
 - HTTP server, REST API and embedded settings page.
 - Dashboard shell and external frontend integration.
-- WebSocket server, heartbeat, initial state and live GPIO/Reset events.
+- WebSocket server, heartbeat, initial state and live GPIO/Reset notifications.
 - GPIO modes, digital read/write, callbacks and periodic input polling.
 - Central GPIO hardware metadata and GPIO9 protection.
-- GPIO10 External Software Reset with NVS persistence and runtime reservation.
-- Shared JSON helpers for REST responses/errors and GPIO metadata.
-- Dashboard controls for GPIO and External Software Reset.
+- GPIO0 External Software Reset with NVS persistence and runtime reservation.
+- GPIO8 onboard LED test with temporary pin reservation.
+- Deep Sleep timer wake-up and GPIO0 active-LOW wake-up, tested on hardware.
+- Automatic normal boot and Wi-Fi reconnection after Deep Sleep.
+- Dashboard controls for Wi-Fi Sleep, LED test, External Software Reset, restart and Deep Sleep.
+- Dashboard refresh without losing the entered Deep Sleep duration.
 
 Still requiring additional hardware verification or implementation:
 
-- Electrical verification of GPIO input and pull-up/pull-down behavior.
+- Electrical verification of GPIO input and pull-up/pull-down behavior with external circuits.
 - ADC and PWM support.
 - I2C and SPI support.
 - Authentication and authorization.

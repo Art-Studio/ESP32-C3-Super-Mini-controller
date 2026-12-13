@@ -1,6 +1,6 @@
 # Development Roadmap
 
-This roadmap reflects the current repository implementation and the verification reported for the ESP32-C3 Super Mini Controller. A checked item means the functionality is implemented; hardware-specific items are checked only when their electrical behavior has been verified.
+This roadmap reflects the current repository implementation and the verification reported for the ESP32-C3 Super Mini Controller. A checked item means the functionality is implemented; hardware-specific items are checked only when their behavior has been verified on the board.
 
 ## Phase 1 — Project foundation and connectivity
 
@@ -35,12 +35,14 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Implement embedded settings page at `GET /`.
 - [x] Implement settings save endpoint (`POST /api/web-settings`).
 - [x] Implement dashboard HTML shell at `GET /dashboard`.
-- [x] Load configured external CSS and JavaScript resources in the browser.
+- [x] Load configured CSS and JavaScript resources in the browser.
 - [x] Add dashboard frontend assets to the repository.
 - [x] Implement dashboard navigation and page layout.
 - [x] Implement GPIO control interface.
 - [x] Implement system information and Reset status views.
 - [x] Add frontend loading, connection and API error handling.
+- [x] Add Wi-Fi Modem Sleep, onboard LED test, External Software Reset, restart and Deep Sleep controls.
+- [x] Preserve System panel input state during periodic data refresh.
 
 ## Phase 4 — Real-time communication and system control
 
@@ -52,11 +54,19 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Integrate WebSocket client into the Dashboard.
 - [x] Synchronize GPIO state from WebSocket events without periodic GPIO REST polling.
 - [x] Implement WebSocket heartbeat and browser reconnection.
-- [x] Implement External Software Reset on GPIO10.
+- [x] Implement External Software Reset on GPIO0.
 - [x] Persist External Software Reset state in NVS (default enabled).
-- [x] Broadcast `reset_changed` and updated GPIO10 metadata.
+- [x] Broadcast `reset_changed` and updated GPIO0 metadata.
 - [x] Implement `POST /api/system/restart`.
-- [x] Verify REST Reset controls, runtime GPIO10 reservation and restart behavior.
+- [x] Verify REST Reset controls, runtime GPIO0 reservation and restart behavior.
+- [x] Implement configurable Wi-Fi Modem Sleep with NVS persistence.
+- [x] Implement GPIO8 onboard LED test with temporary pin reservation.
+- [x] Implement Deep Sleep manager and GPIO0 LOW / timer wake-up.
+- [x] Implement `POST /api/system/deep-sleep` with a duration range of 1–86400 seconds.
+- [x] Stop HTTP and Wi-Fi before entering Deep Sleep.
+- [x] Verify timer wake-up on hardware.
+- [x] Verify GPIO0 button wake-up on hardware.
+- [x] Verify normal boot and Wi-Fi reconnection after wake-up.
 - [ ] Add real-time Wi-Fi/system status events beyond initial state and periodic REST refresh.
 
 ## Phase 5 — JSON contract and documentation
@@ -69,7 +79,9 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Verify reserved GPIO error status and payload.
 - [x] Document REST endpoints and response structures.
 - [x] Document WebSocket events and payload structure.
-- [x] Update README and architecture/hardware documentation.
+- [x] Document Wi-Fi Modem Sleep and Deep Sleep behavior.
+- [x] Document GPIO0 reset/wake-up sharing and GPIO8 LED test.
+- [x] Update README and architecture/hardware/roadmap documentation.
 
 ## Phase 6 — ADC and PWM
 
@@ -93,7 +105,7 @@ This roadmap reflects the current repository implementation and the verification
 - [ ] Add Home Assistant integration.
 - [ ] Create OpenAPI documentation.
 
-## Phase 9 — Hardware verification
+## Phase 9 — Additional hardware verification
 
 - [ ] Verify GPIO input change notifications with physical external signals.
 - [ ] Verify pull-up and pull-down electrical behavior.
