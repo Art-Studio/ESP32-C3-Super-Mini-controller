@@ -7,19 +7,21 @@
 #include "modules/GpioManager.h"
 #include "modules/OnboardLedManager.h"
 #include "modules/ExternalResetManager.h"
+#include "modules/DeepSleepManager.h"
 
 #include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
 #include "core/WebServerManager.h"
 #include "core/WebSocketManager.h"
 
-ControllerGpioManager gpioManager;
-ControllerOnboardLed onboardLed;
-ControllerExternalReset externalReset;
 ControllerWebSettings webSettings;
 ControllerWiFiManager wifiManager;
 ControllerWebServer webServer;
 ControllerWebSocket webSocket;
+ControllerGpioManager gpioManager;
+ControllerOnboardLed onboardLed;
+ControllerExternalReset externalReset;
+ControllerDeepSleep deepSleep;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -136,6 +138,7 @@ void setup() {
     gpioManager.begin();
     onboardLed.begin(gpioManager);
     externalReset.begin(gpioManager);
+    deepSleep.begin(gpioManager);
 
     webSettings.begin();
 
