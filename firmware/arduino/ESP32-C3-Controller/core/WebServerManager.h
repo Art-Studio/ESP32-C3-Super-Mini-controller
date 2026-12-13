@@ -422,6 +422,8 @@ private:
         json += String(BOARD_PIN_COUNT);
         json += "}";
 
+        json += ",";
+        
         json += "\"reset\":{";
         json += "\"enabled\":";
         json += externalReset->isEnabled() ? "true" : "false";
