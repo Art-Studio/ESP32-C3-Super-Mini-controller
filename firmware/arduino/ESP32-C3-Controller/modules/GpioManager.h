@@ -117,6 +117,10 @@ public:
 
         if (index < 0) return false;
 
+        if (runtimeReserved[index]) {
+            return true;
+        }
+
         runtimeReserved[index] = true;
 
         pinStates[index].configured = false;
@@ -154,7 +158,7 @@ public:
 
     bool configurePin(uint8_t gpio, GpioMode mode) {
         // Hardware-reserved pins cannot be configured.
-        if (isPinReserved(gpio)) {
+        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) {
             Serial.printf(
                 "[GPIO] GPIO%u is reserved. Configuration rejected.\n",
                 gpio
@@ -230,7 +234,7 @@ public:
 
     bool writePin(uint8_t gpio, bool value) {
         // Reserved pins cannot be written.
-        if (isPinReserved(gpio)) {
+        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) {
             return false;
         }
 
@@ -270,7 +274,7 @@ public:
 
     bool readPin(uint8_t gpio, uint8_t& value) const {
         // Reserved pins are not available through GPIO read operations.
-        if (isPinReserved(gpio)) {
+        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) {
             return false;
         }
 
