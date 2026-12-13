@@ -21,3 +21,8 @@ export const setGpioMode = (gpio, mode) => request(`/api/gpio/${gpio}/mode`, {
 export const setGpioValue = (gpio, value) => request(`/api/gpio/${gpio}/value`, {
     method: 'PUT', body: JSON.stringify({ value })
 });
+
+export const setResetEnabled = enabled => request('/api/system/reset', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled })
+});

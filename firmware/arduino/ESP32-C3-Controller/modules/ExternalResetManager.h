@@ -87,6 +87,10 @@ public:
 
         enabled = value;
 
+        if (changeCallback) {
+            changeCallback(callbackContext, enabled, EXTERNAL_RESET_GPIO);
+        }
+
         Serial.printf(
             "[Reset] External Software Reset: %s\n",
             enabled ? "Enabled" : "Disabled"
@@ -103,9 +107,18 @@ public:
         return EXTERNAL_RESET_GPIO;
     }
 
+    using ChangeCallback = void (*)(void*, bool, uint8_t);
+
+    void setChangeCallback(ChangeCallback callback, void* context) {
+        changeCallback = callback;
+        callbackContext = context;
+    }
+
 private:
 
     ControllerGpioManager* gpioManager = nullptr;
+    ChangeCallback changeCallback = nullptr;
+    void* callbackContext = nullptr;
 
     Preferences preferences;
 

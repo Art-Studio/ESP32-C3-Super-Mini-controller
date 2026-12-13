@@ -147,7 +147,8 @@ void setup() {
 
     webSocket.begin(
         wifiManager,
-        gpioManager
+        gpioManager,
+        externalReset
     );
 
     Serial.println("[SYSTEM] Initialization completed.");

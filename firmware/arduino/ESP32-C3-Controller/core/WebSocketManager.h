@@ -9,14 +9,17 @@
 #include "../config/Pins.h"
 
 #include "WiFiManager.h"
+
 #include "../modules/GpioManager.h"
+#include "../modules/ExternalResetManager.h"
 
 class ControllerWebSocket {
 public:
     void begin(
         const ControllerWiFiManager& wifi,
-        ControllerGpioManager& gpio
-    ) {
+        ControllerGpioManager& gpio,
+        ControllerExternalReset& reset
+    ){
         if (started) return;
 
         wifiManager = &wifi;

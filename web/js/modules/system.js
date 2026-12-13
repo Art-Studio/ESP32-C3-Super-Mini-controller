@@ -16,6 +16,10 @@ export function renderSystem(container, data) {
     container.querySelector('#sys-ip').textContent = wifi.ip || 'No IP address';
 }
 
+export function updateResetStatus(container, reset) {
+    // Обновление переключателя и статуса без перерисовки всей вкладки.
+}
+
 function formatUptime(seconds) {
     if (!Number.isFinite(seconds)) return '—';
     const days = Math.floor(seconds / 86400);

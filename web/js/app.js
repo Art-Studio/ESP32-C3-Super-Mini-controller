@@ -147,6 +147,13 @@ export function initApp() {
 
                     break;
 
+                case 'reset_changed':
+                    updateResetStatus(
+                        panel('system'),
+                        message.data
+                    );
+                    break;
+
                 default:
                     console.warn(
                         '[Dashboard] Unknown WebSocket event:',
