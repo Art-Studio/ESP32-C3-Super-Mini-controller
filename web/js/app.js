@@ -4,6 +4,7 @@ import { connectWebSocket } from './websocket.js';
 
 import {
     renderSystem,
+    updateSystemData,
     updateResetStatus,
     completeRestart
 } from './modules/system.js';
@@ -70,6 +71,7 @@ export function initApp() {
     let apiConnected = false;
     let websocketStatus = 'connecting';
     let latestReset = null;
+    let systemRendered = false;
 
     function updateConnectionStatus() {
         const indicator = app.querySelector('#connection-indicator');
@@ -106,7 +108,12 @@ export function initApp() {
                 latestReset = system.reset;
             }
 
-            renderSystem(panel('system'), system);
+            if (!systemRendered) {
+                renderSystem(panel('system'), system);
+                systemRendered = true;
+            } else {
+                updateSystemData(panel('system'), system);
+            }
 
             if (latestReset) {
                 updateResetStatus(panel('system'), latestReset);

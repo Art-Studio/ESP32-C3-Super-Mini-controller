@@ -465,3 +465,46 @@ function updateWifiSleepStatus(container, enabled) {
 
     badge.classList.toggle('online', active);
 }
+
+export function updateSystemData(container, data) {
+    const wifi = data.wifi || {};
+
+    const device = container.querySelector('#sys-device');
+    const firmware = container.querySelector('#sys-firmware');
+    const uptime = container.querySelector('#sys-uptime');
+    const gpio = container.querySelector('#sys-gpio');
+    const wifiStatus = container.querySelector('#sys-wifi');
+    const ip = container.querySelector('#sys-ip');
+
+    if (device) {
+        device.textContent = data.device || 'ESP32-C3';
+    }
+
+    if (firmware) {
+        firmware.textContent =
+            `Firmware ${data.firmware_version || '—'}`;
+    }
+
+    if (uptime) {
+        uptime.textContent =
+            formatUptime(Number(data.uptime_seconds));
+    }
+
+    if (gpio) {
+        gpio.textContent =
+            data.gpio?.available_count ?? '—';
+    }
+
+    if (wifiStatus) {
+        wifiStatus.textContent =
+            wifi.connected ? 'Connected' :
+            wifi.enabled ? 'Disconnected' : 'Disabled';
+    }
+
+    if (ip) {
+        ip.textContent = wifi.ip || 'No IP address';
+    }
+
+    updateResetStatus(container, data.reset);
+    updateWifiSleepStatus(container, wifi.sleep_enabled);
+}
