@@ -1,34 +1,32 @@
 # Development Roadmap
 
-This roadmap distinguishes implemented functionality from features that still require hardware verification and work that has not yet been implemented.
+This roadmap reflects the current repository implementation and the verification reported for the ESP32-C3 Super Mini Controller. A checked item means the functionality is implemented; hardware-specific items are checked only when their electrical behavior has been verified.
 
-## Phase 1 — Project Foundation and Connectivity
+## Phase 1 — Project foundation and connectivity
 
 - [x] Initialize Arduino project.
 - [x] Configure ESP32-C3 Arduino Core.
 - [x] Configure Wi-Fi connection and reconnection.
-- [ ] Initialize LittleFS.
+- [ ] Initialize LittleFS (not currently required by the external-asset dashboard architecture).
 - [x] Start HTTP web server.
 - [x] Implement system information endpoint (`GET /api/system`).
 - [x] Implement health endpoint (`GET /api/health`).
 
-## Phase 2 — GPIO Control
+## Phase 2 — GPIO control and hardware metadata
 
 - [x] Implement GPIO Manager.
 - [x] Support `INPUT` and `OUTPUT` modes.
-- [x] Implement `INPUT_PULLUP` and `INPUT_PULLDOWN` modes (hardware verification pending).
+- [x] Implement `INPUT_PULLUP` and `INPUT_PULLDOWN` modes (electrical verification remains open).
 - [x] Implement digital GPIO read/write methods.
-- [x] Verify GPIO10 output switching (`HIGH`/`LOW`).
-- [x] Verify GPIO10 input reading.
-- [ ] Verify pull-up and pull-down behavior on hardware.
-- [x] Implement GPIO REST API.
-- [x] Implement GPIO list and individual pin state endpoints.
-- [x] Implement GPIO mode configuration endpoint.
-- [x] Implement GPIO output value endpoint.
+- [x] Implement GPIO REST API and pin list/single-pin endpoints.
+- [x] Implement GPIO mode and output value endpoints.
 - [x] Validate API requests and error responses.
-- [x] Test GPIO REST API endpoints and HTTP routing.
+- [x] Implement centralized GPIO hardware metadata.
+- [x] Reserve GPIO9 for the BOOT function.
+- [x] Implement runtime GPIO reservation and release.
+- [ ] Verify all GPIO electrical behavior with external circuits.
 
-## Phase 3 — Web Settings and Dashboard Shell
+## Phase 3 — Web settings and Dashboard
 
 - [x] Implement Web Settings Manager.
 - [x] Store external CSS and JavaScript URLs in Preferences (NVS).
@@ -38,38 +36,55 @@ This roadmap distinguishes implemented functionality from features that still re
 - [x] Implement settings save endpoint (`POST /api/web-settings`).
 - [x] Implement dashboard HTML shell at `GET /dashboard`.
 - [x] Load configured external CSS and JavaScript resources in the browser.
-- [ ] Add external dashboard frontend assets to the repository.
-- [ ] Implement dashboard navigation and page layout.
-- [ ] Implement GPIO control interface.
-- [ ] Implement system information view.
-- [ ] Add frontend loading and API error states.
+- [x] Add dashboard frontend assets to the repository.
+- [x] Implement dashboard navigation and page layout.
+- [x] Implement GPIO control interface.
+- [x] Implement system information and Reset status views.
+- [x] Add frontend loading, connection and API error handling.
 
-## Phase 4 — Real-time Communication
+## Phase 4 — Real-time communication and system control
 
 - [x] Implement WebSocket server on port `81`.
 - [x] Send `initial_state` to newly connected clients.
 - [x] Implement GPIO change callback in GPIO Manager.
 - [x] Broadcast `gpio_changed` events to connected clients.
-- [x] Verify GPIO10 LOW/HIGH events through REST API commands.
-- [ ] Call GPIO input polling from the main loop and verify physical input events.
-- [ ] Integrate WebSocket client into the external dashboard frontend.
-- [ ] Synchronize dashboard GPIO state without periodic REST polling.
-- [ ] Add real-time Wi-Fi/system status events.
+- [x] Call GPIO input polling from the main application loop.
+- [x] Integrate WebSocket client into the Dashboard.
+- [x] Synchronize GPIO state from WebSocket events without periodic GPIO REST polling.
+- [x] Implement WebSocket heartbeat and browser reconnection.
+- [x] Implement External Software Reset on GPIO10.
+- [x] Persist External Software Reset state in NVS (default enabled).
+- [x] Broadcast `reset_changed` and updated GPIO10 metadata.
+- [x] Implement `POST /api/system/restart`.
+- [x] Verify REST Reset controls, runtime GPIO10 reservation and restart behavior.
+- [ ] Add real-time Wi-Fi/system status events beyond initial state and periodic REST refresh.
 
-## Phase 5 — ADC and PWM
+## Phase 5 — JSON contract and documentation
 
-- [ ] Validate ESP32-C3 ADC channel mapping against the selected Arduino Core.
+- [x] Use ArduinoJson for REST JSON response construction.
+- [x] Add shared JSON response and error helpers.
+- [x] Share GPIO metadata generation between REST and WebSocket.
+- [x] Preserve endpoint-specific response shapes for compatibility.
+- [x] Verify REST health, system, GPIO and Reset endpoints.
+- [x] Verify reserved GPIO error status and payload.
+- [x] Document REST endpoints and response structures.
+- [x] Document WebSocket events and payload structure.
+- [x] Update README and architecture/hardware documentation.
+
+## Phase 6 — ADC and PWM
+
+- [ ] Validate ESP32-C3 ADC channel mapping against the selected Arduino Core and board.
 - [ ] Implement ADC monitoring.
 - [ ] Implement PWM configuration.
-- [ ] Support frequency and duty cycle control.
+- [ ] Support frequency and duty-cycle control.
 
-## Phase 6 — Hardware Peripherals
+## Phase 7 — Hardware peripherals
 
 - [ ] Implement I2C scanner.
 - [ ] Implement SPI configuration.
 - [ ] Add peripheral conflict management.
 
-## Phase 7 — Integrations and Security
+## Phase 8 — Integrations and security
 
 - [ ] Implement API token authentication.
 - [ ] Define authorization rules for state-changing endpoints.
@@ -78,19 +93,19 @@ This roadmap distinguishes implemented functionality from features that still re
 - [ ] Add Home Assistant integration.
 - [ ] Create OpenAPI documentation.
 
-## Phase 8 — Testing and Documentation
+## Phase 9 — Hardware verification
 
+- [ ] Verify GPIO input change notifications with physical external signals.
 - [ ] Verify pull-up and pull-down electrical behavior.
-- [x] Test WebSocket connection and initial state.
-- [x] Test WebSocket GPIO change events.
-- [ ] Test physical GPIO input event delivery.
-- [ ] Test remaining hardware functions.
-- [ ] Complete API and WebSocket protocol documentation.
-- [ ] Prepare installation instructions.
-- [ ] Document external dashboard deployment and update procedure.
+- [ ] Verify GPIO output behavior under intended external loads.
+- [ ] Verify ADC measurements.
+- [ ] Verify PWM.
+- [ ] Verify I2C.
+- [ ] Verify SPI.
 
-## Next Development Step
+## Next development priorities
 
-Integrate the WebSocket client into the external dashboard frontend. Use REST for initial/requested data and GPIO commands, then process WebSocket events to keep the interface synchronized without unnecessary polling.
-
-Before relying on physical input notifications, add `gpioManager.pollChanges()` to the main application loop and verify it with an actual input signal.
+1. Complete electrical verification of GPIO inputs, pull-up/pull-down modes and external loads.
+2. Validate ADC behavior and implement ADC monitoring.
+3. Implement PWM, then proceed to I2C and SPI.
+4. Plan authentication and authorization before exposing the controller beyond a trusted local network.
