@@ -24,9 +24,15 @@ public:
 
         wifiManager = &wifi;
         gpioManager = &gpio;
+        externalReset = &reset;
 
         gpioManager->setChangeCallback(
             &ControllerWebSocket::handleGpioChange,
+            this
+        );
+
+        externalReset->setChangeCallback(
+            &ControllerWebSocket::handleResetChange,
             this
         );
 
@@ -68,19 +74,32 @@ private:
 
     const ControllerWiFiManager* wifiManager = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
 
-    static void appendPinMetadata(
+    void appendPinMetadata(
         JsonObject pin,
         const PinInfo& info
     ) {
+        const bool runtimeReserved =
+            gpioManager &&
+            gpioManager->isRuntimeReserved(info.gpio);
+
         pin["label"] = info.label;
         pin["flags"] = info.flags;
         pin["recommended"] = info.recommended;
-        pin["reserved"] = info.reserved;
-        pin["function"] = info.function;
-        pin["restriction"] = info.restriction;
+
+        pin["reserved"] = info.reserved || runtimeReserved;
+
+        if (runtimeReserved) {
+            pin["function"] = "External Software Reset";
+            pin["restriction"] =
+                "Reserved for External Software Reset on GPIO10.";
+        } else {
+            pin["function"] = info.function;
+            pin["restriction"] = info.restriction;
+        }
     }
 
     static void handleGpioChange(
@@ -103,6 +122,35 @@ private:
             modeChanged,
             valueChanged
         );
+    }
+
+    static void handleResetChange(
+        void* context,
+        bool enabled,
+        uint8_t gpio
+    ) {
+        auto* instance =
+            static_cast<ControllerWebSocket*>(context);
+
+        if (!instance) return;
+
+        // Notify all connected clients about Reset state.
+        instance->sendResetChanged(enabled, gpio);
+
+        // Notify all clients about updated GPIO metadata.
+        GpioPinState state;
+
+        if (instance->gpioManager &&
+            instance->gpioManager->getPinState(gpio, state)) {
+
+            instance->sendGpioChanged(
+                state,
+                0,
+                false,
+                true,
+                false
+            );
+        }
     }
 
     void handleEvent(
@@ -133,6 +181,32 @@ private:
         }
     }
 
+    void sendResetChanged(
+        bool enabled,
+        uint8_t gpio
+    ) {
+        if (!started) return;
+
+        JsonDocument doc;
+
+        doc["event"] = "reset_changed";
+
+        JsonObject data = doc["data"].to<JsonObject>();
+
+        data["enabled"] = enabled;
+        data["gpio"] = gpio;
+
+        String json;
+        serializeJson(doc, json);
+
+        webSocket.broadcastTXT(json);
+
+        Serial.printf(
+            "[WS] External Software Reset: %s\n",
+            enabled ? "Enabled" : "Disabled"
+        );
+    }
+
     void sendGpioChanged(
         const GpioPinState& state,
         uint8_t value,
@@ -159,7 +233,11 @@ private:
             appendPinMetadata(data, *info);
         }
 
-        if (info && info->reserved) {
+        const bool runtimeReserved =
+            gpioManager &&
+            gpioManager->isRuntimeReserved(state.gpio);
+
+        if (info && (info->reserved || runtimeReserved)) {
             data["value"] = nullptr;
         } else if (valueValid) {
             data["value"] = value;
@@ -182,7 +260,7 @@ private:
     }
 
     void sendInitialState(uint8_t clientNum) {
-        if (!wifiManager || !gpioManager) return;
+        if (!wifiManager || !gpioManager || !externalReset) return;
 
         JsonDocument doc;
 
@@ -210,6 +288,11 @@ private:
             wifi["ip"] = nullptr;
             wifi["rssi_dbm"] = nullptr;
         }
+
+        JsonObject reset = system["reset"].to<JsonObject>();
+
+        reset["enabled"] = externalReset->isEnabled();
+        reset["gpio"] = externalReset->getGpio();
 
         JsonObject gpio = data["gpio"].to<JsonObject>();
 
@@ -240,12 +323,18 @@ private:
 
             appendPinMetadata(pin, info);
 
+            const bool runtimeReserved =
+                gpioManager->isRuntimeReserved(state.gpio);
+
             uint8_t value = 0;
 
             if (!info.reserved &&
+                !runtimeReserved &&
                 state.configured &&
                 gpioManager->readPin(state.gpio, value)) {
+
                 pin["value"] = value;
+
             } else {
                 pin["value"] = nullptr;
             }
