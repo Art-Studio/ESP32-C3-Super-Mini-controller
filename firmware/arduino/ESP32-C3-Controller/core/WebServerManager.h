@@ -10,6 +10,7 @@
 
 #include "WebSettingsManager.h"
 #include "WiFiManager.h"
+#include "JsonHelpers.h"
 
 #include "../modules/GpioManager.h"
 #include "../modules/ExternalResetManager.h"
@@ -42,11 +43,10 @@ public:
         });
 
         server.on("/api/health", HTTP_GET, [this]() {
-            server.send(
-                200,
-                "application/json",
-                "{\"status\":\"ok\",\"device\":\"ESP32-C3 Controller\"}"
-            );
+            JsonDocument doc;
+            doc["status"] = "ok";
+            doc["device"] = "ESP32-C3 Controller";
+            ControllerJson::sendDocument(server, 200, doc);
         });
 
         server.on("/api/system", HTTP_GET, [this]() {
@@ -127,49 +127,6 @@ private:
         }
 
         return result;
-    }
-
-    // Append hardware metadata shared by REST GPIO responses.
-    void appendPinMetadata(String& json, const PinInfo& pin) {
-        const bool runtimeReserved =
-            gpioManager != nullptr &&
-            gpioManager->isRuntimeReserved(pin.gpio);
-
-        json += "\"label\":\"";
-        json += pin.label;
-        json += "\",";
-
-        json += "\"flags\":";
-        json += String(pin.flags);
-        json += ",";
-
-        json += "\"recommended\":";
-        json += pin.recommended ? "true" : "false";
-        json += ",";
-
-        json += "\"reserved\":";
-        json += (pin.reserved || runtimeReserved) ? "true" : "false";
-        json += ",";
-
-        json += "\"function\":\"";
-
-        if (runtimeReserved) {
-            json += "External Software Reset";
-        } else {
-            json += pin.function;
-        }
-
-        json += "\",";
-
-        json += "\"restriction\":\"";
-
-        if (runtimeReserved) {
-            json += "Reserved for External Software Reset on GPIO10.";
-        } else {
-            json += pin.restriction;
-        }
-
-        json += "\"";
     }
 
     void sendSettingsPage() {
@@ -270,11 +227,7 @@ private:
 
     void saveWebSettings() {
         if (webSettings == nullptr || !webSettings->isReady()) {
-            server.send(
-                503,
-                "application/json",
-                "{\"success\":false,\"message\":\"Settings unavailable\"}"
-            );
+            ControllerJson::sendLegacyResult(server, 503, false, "Settings unavailable");
             return;
         }
 
@@ -289,11 +242,7 @@ private:
             !doc["css_url"].is<const char*>() ||
             !doc["js_url"].is<const char*>()) {
 
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"message\":\"Invalid JSON or missing URL\"}"
-            );
+            ControllerJson::sendLegacyResult(server, 400, false, "Invalid JSON or missing URL");
             return;
         }
 
@@ -301,28 +250,16 @@ private:
         const String jsUrl = doc["js_url"].as<String>();
 
         if (!webSettings->isValidConfiguration(cssUrl, jsUrl)) {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"message\":\"Invalid URL\"}"
-            );
+            ControllerJson::sendLegacyResult(server, 400, false, "Invalid URL");
             return;
         }
 
         if (!webSettings->save(cssUrl, jsUrl)) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"message\":\"Failed to save settings\"}"
-            );
+            ControllerJson::sendLegacyResult(server, 500, false, "Failed to save settings");
             return;
         }
 
-        server.send(
-            200,
-            "application/json",
-            "{\"success\":true,\"message\":\"Settings saved\"}"
-        );
+        ControllerJson::sendLegacyResult(server, 200, true, "Settings saved");
     }
 
     void sendDashboard() {
@@ -375,256 +312,113 @@ private:
     }
 
     void sendSystemInfo() {
-        if (wifiManager == nullptr) {
-            server.send(
-                500,
-                "application/json",
-                "{\"error\":\"System information unavailable\"}"
-            );
+        if (wifiManager == nullptr || externalReset == nullptr) {
+            ControllerJson::sendRootError(server, 500, "System information unavailable");
             return;
         }
 
         const bool wifiConnected = wifiManager->isConnected();
+        JsonDocument doc;
+        doc["device"] = DEVICE_NAME;
+        doc["firmware_version"] = FIRMWARE_VERSION;
+        doc["uptime_seconds"] = millis() / 1000;
 
-        String json;
-        json.reserve(256);
-
-        json += "{";
-
-        json += "\"device\":\"";
-        json += DEVICE_NAME;
-        json += "\",";
-
-        json += "\"firmware_version\":\"";
-        json += FIRMWARE_VERSION;
-        json += "\",";
-
-        json += "\"uptime_seconds\":";
-        json += String(millis() / 1000);
-        json += ",";
-
-        json += "\"wifi\":{";
-
-        json += "\"enabled\":";
-        json += wifiManager->isEnabled() ? "true" : "false";
-        json += ",";
-
-        json += "\"connected\":";
-        json += wifiConnected ? "true" : "false";
-        json += ",";
-
-        json += "\"ip\":";
-
+        JsonObject wifi = doc["wifi"].to<JsonObject>();
+        wifi["enabled"] = wifiManager->isEnabled();
+        wifi["connected"] = wifiConnected;
         if (wifiConnected) {
-            json += "\"";
-            json += wifiManager->localIP().toString();
-            json += "\"";
+            wifi["ip"] = wifiManager->localIP().toString();
+            wifi["rssi_dbm"] = wifiManager->rssi();
         } else {
-            json += "null";
+            wifi["ip"] = nullptr;
+            wifi["rssi_dbm"] = nullptr;
         }
 
-        json += ",";
+        JsonObject gpio = doc["gpio"].to<JsonObject>();
+        gpio["available_count"] = BOARD_PIN_COUNT;
 
-        json += "\"rssi_dbm\":";
-
-        if (wifiConnected) {
-            json += String(wifiManager->rssi());
-        } else {
-            json += "null";
-        }
-
-        json += "},";
-
-        json += "\"gpio\":{";
-        json += "\"available_count\":";
-        json += String(BOARD_PIN_COUNT);
-        json += "}";
-
-        json += ",";
-
-        json += "\"reset\":{";
-        json += "\"enabled\":";
-        json += externalReset->isEnabled() ? "true" : "false";
-        json += ",";
-        json += "\"gpio\":";
-        json += String(externalReset->getGpio());
-        json += "}";
-
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonObject reset = doc["reset"].to<JsonObject>();
+        reset["enabled"] = externalReset->isEnabled();
+        reset["gpio"] = externalReset->getGpio();
+        ControllerJson::sendDocument(server, 200, doc);
     }
 
     void sendResetSettings() {
         if (externalReset == nullptr) {
-            server.send(
-                503,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"RESET_UNAVAILABLE\",\"message\":\"External Reset unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 503, "RESET_UNAVAILABLE", "External Reset unavailable");
             return;
         }
-
-        String json;
-        json.reserve(100);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"enabled\":";
-        json += externalReset->isEnabled() ? "true" : "false";
-        json += ",";
-        json += "\"gpio\":";
-        json += String(externalReset->getGpio());
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonDocument doc;
+        doc["success"] = true;
+        doc["enabled"] = externalReset->isEnabled();
+        doc["gpio"] = externalReset->getGpio();
+        ControllerJson::sendDocument(server, 200, doc);
     }
 
     void restartDevice() {
         if (restartPending) {
-            server.send(
-                409,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"RESTART_PENDING\",\"message\":\"Device restart is already scheduled\"}}"
-            );
+            ControllerJson::sendError(server, 409, "RESTART_PENDING", "Device restart is already scheduled");
             return;
         }
-
         restartPending = true;
         restartRequestedAt = millis();
-
-        server.send(
-            202,
-            "application/json",
-            "{\"success\":true,\"message\":\"Device restart scheduled\"}"
-        );
-
+        JsonDocument doc;
+        doc["success"] = true;
+        doc["message"] = "Device restart scheduled";
+        ControllerJson::sendDocument(server, 202, doc);
         Serial.println("[SYSTEM] Software restart scheduled.");
     }
 
     void updateResetSettings() {
         if (externalReset == nullptr) {
-            server.send(
-                503,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"RESET_UNAVAILABLE\",\"message\":\"External Reset unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 503, "RESET_UNAVAILABLE", "External Reset unavailable");
             return;
         }
-
-        JsonDocument doc;
-
-        const DeserializationError error = deserializeJson(
-            doc,
-            server.arg("plain")
-        );
-
-        if (error || !doc["enabled"].is<bool>()) {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected boolean enabled\"}}"
-            );
+        JsonDocument request;
+        const DeserializationError error = deserializeJson(request, server.arg("plain"));
+        if (error || !request["enabled"].is<bool>()) {
+            ControllerJson::sendError(server, 400, "INVALID_JSON", "Expected boolean enabled");
             return;
         }
-
-        const bool enabled = doc["enabled"].as<bool>();
-
-        if (!externalReset->setEnabled(enabled)) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"RESET_UPDATE_FAILED\",\"message\":\"Failed to update External Reset\"}}"
-            );
+        if (!externalReset->setEnabled(request["enabled"].as<bool>())) {
+            ControllerJson::sendError(server, 500, "RESET_UPDATE_FAILED", "Failed to update External Reset");
             return;
         }
-
-        String json;
-        json.reserve(100);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"enabled\":";
-        json += externalReset->isEnabled() ? "true" : "false";
-        json += ",";
-        json += "\"gpio\":";
-        json += String(externalReset->getGpio());
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonDocument response;
+        response["success"] = true;
+        response["enabled"] = externalReset->isEnabled();
+        response["gpio"] = externalReset->getGpio();
+        ControllerJson::sendDocument(server, 200, response);
     }
 
     void sendGpioList() {
         if (gpioManager == nullptr) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_MANAGER_UNAVAILABLE", "GPIO manager unavailable");
             return;
         }
-
-        String json;
-        json.reserve(2500);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"count\":";
-        json += String(BOARD_PIN_COUNT);
-        json += ",";
-        json += "\"pins\":[";
-
-        bool firstPin = true;
-
+        JsonDocument doc;
+        doc["success"] = true;
+        doc["count"] = BOARD_PIN_COUNT;
+        JsonArray pins = doc["pins"].to<JsonArray>();
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
             const PinInfo& info = BOARD_PINS[i];
-
             GpioPinState state;
-
-            if (!gpioManager->getPinState(info.gpio, state)) {
-                continue;
-            }
-
-            if (!firstPin) json += ",";
-            firstPin = false;
-
-            json += "{";
-
-            json += "\"gpio\":";
-            json += String(state.gpio);
-            json += ",";
-
-            json += "\"mode\":\"";
-            json += ControllerGpioManager::modeToString(state.mode);
-            json += "\",";
-
-            json += "\"configured\":";
-            json += state.configured ? "true" : "false";
-            json += ",";
-
-            json += "\"value\":";
-
+            if (!gpioManager->getPinState(info.gpio, state)) continue;
+            JsonObject pin = pins.add<JsonObject>();
+            pin["gpio"] = state.gpio;
+            pin["mode"] = ControllerGpioManager::modeToString(state.mode);
+            pin["configured"] = state.configured;
             uint8_t value = 0;
-
-            if (!info.reserved &&
-                state.configured &&
-                gpioManager->readPin(state.gpio, value)) {
-                json += String(value);
+            if (!info.reserved && state.configured && gpioManager->readPin(state.gpio, value)) {
+                pin["value"] = value;
             } else {
-                json += "null";
+                pin["value"] = nullptr;
             }
-
-            json += ",";
-
-            appendPinMetadata(json, info);
-
-            json += "}";
+            ControllerJson::appendPinMetadata(
+                pin, info, gpioManager->isRuntimeReserved(info.gpio)
+            );
         }
-
-        json += "]";
-        json += "}";
-
-        server.send(200, "application/json", json);
+        ControllerJson::sendDocument(server, 200, doc);
     }
 
     void handleNotFound() {
@@ -632,11 +426,7 @@ private:
         const String prefix = "/api/gpio/";
 
         if (!uri.startsWith(prefix)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"Endpoint not found\"}}"
-            );
+            ControllerJson::sendError(server, 404, "NOT_FOUND", "Endpoint not found");
             return;
         }
 
@@ -653,11 +443,7 @@ private:
             : "";
 
         if (pinText.length() == 0) {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"Invalid GPIO number\"}}"
-            );
+            ControllerJson::sendError(server, 400, "INVALID_GPIO", "Invalid GPIO number");
             return;
         }
 
@@ -667,22 +453,14 @@ private:
             const char c = pinText.charAt(i);
 
             if (c < '0' || c > '9') {
-                server.send(
-                    400,
-                    "application/json",
-                    "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"GPIO must be a number\"}}"
-                );
+                ControllerJson::sendError(server, 400, "INVALID_GPIO", "GPIO must be a number");
                 return;
             }
 
             gpio = gpio * 10 + (c - '0');
 
             if (gpio > 255) {
-                server.send(
-                    400,
-                    "application/json",
-                    "{\"success\":false,\"error\":{\"code\":\"INVALID_GPIO\",\"message\":\"GPIO number out of range\"}}"
-                );
+                ControllerJson::sendError(server, 400, "INVALID_GPIO", "GPIO number out of range");
                 return;
             }
         }
@@ -703,320 +481,159 @@ private:
         }
 
         if (action == "mode" || action == "value" || slashIndex < 0) {
-            server.send(
-                405,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"Method not allowed\"}}"
-            );
+            ControllerJson::sendError(server, 405, "METHOD_NOT_ALLOWED", "Method not allowed");
             return;
         }
 
-        server.send(
-            404,
-            "application/json",
-            "{\"success\":false,\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"GPIO endpoint not found\"}}"
-        );
+        ControllerJson::sendError(server, 404, "NOT_FOUND", "GPIO endpoint not found");
     }
 
     void sendReservedError(uint8_t gpio) {
         const PinInfo* pin = findBoardPin(gpio);
-        const bool runtimeReserved =
-            gpioManager != nullptr &&
-            gpioManager->isRuntimeReserved(gpio);
-
-        String json;
-        json.reserve(220);
-
-        json += "{";
-        json += "\"success\":false,";
-        json += "\"error\":{";
-        json += "\"code\":\"GPIO_RESERVED\",";
-        json += "\"message\":\"";
-
-        json += runtimeReserved
+        const bool runtimeReserved = gpioManager && gpioManager->isRuntimeReserved(gpio);
+        const char* message = runtimeReserved
             ? "Reserved for External Software Reset."
-            : pin != nullptr
-                ? pin->restriction
-                : "GPIO is reserved";
-
-        json += "\"}";
-        json += "}";
-
-        server.send(409, "application/json", json);
+            : pin != nullptr ? pin->restriction : "GPIO is reserved";
+        ControllerJson::sendError(server, 409, "GPIO_RESERVED", message);
     }
 
     void setGpioMode(uint8_t gpio) {
         if (gpioManager == nullptr) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_MANAGER_UNAVAILABLE", "GPIO manager unavailable");
             return;
         }
-
         if (!isBoardPinExposed(gpio)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
-            );
+            ControllerJson::sendError(server, 404, "GPIO_NOT_FOUND", "GPIO is not exposed on this board");
             return;
         }
-
         if (isPinReserved(gpio) || gpioManager->isRuntimeReserved(gpio)) {
             sendReservedError(gpio);
             return;
         }
 
-        JsonDocument doc;
-
+        JsonDocument request;
         const DeserializationError error = deserializeJson(
-            doc,
+            request,
             server.arg("plain")
         );
-
-        if (error || !doc["mode"].is<const char*>()) {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected JSON body with mode\"}}"
-            );
+        if (error || !request["mode"].is<const char*>()) {
+            ControllerJson::sendError(server, 400, "INVALID_JSON", "Expected JSON body with mode");
             return;
         }
-
-        const char* mode = doc["mode"];
-
+        const char* mode = request["mode"];
         GpioMode gpioMode;
-
-        if (strcmp(mode, "INPUT") == 0) {
-            gpioMode = GpioMode::MODE_INPUT;
-        }
-        else if (strcmp(mode, "OUTPUT") == 0) {
-            gpioMode = GpioMode::MODE_OUTPUT;
-        }
-        else if (strcmp(mode, "INPUT_PULLUP") == 0) {
-            gpioMode = GpioMode::MODE_INPUT_PULLUP;
-        }
-        else if (strcmp(mode, "INPUT_PULLDOWN") == 0) {
-            gpioMode = GpioMode::MODE_INPUT_PULLDOWN;
-        }
+        if (strcmp(mode, "INPUT") == 0) gpioMode = GpioMode::MODE_INPUT;
+        else if (strcmp(mode, "OUTPUT") == 0) gpioMode = GpioMode::MODE_OUTPUT;
+        else if (strcmp(mode, "INPUT_PULLUP") == 0) gpioMode = GpioMode::MODE_INPUT_PULLUP;
+        else if (strcmp(mode, "INPUT_PULLDOWN") == 0) gpioMode = GpioMode::MODE_INPUT_PULLDOWN;
         else {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_MODE\",\"message\":\"Unsupported GPIO mode\"}}"
-            );
+            ControllerJson::sendError(server, 400, "INVALID_MODE", "Unsupported GPIO mode");
             return;
         }
-
         if (!gpioManager->configurePin(gpio, gpioMode)) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_CONFIG_FAILED\",\"message\":\"Failed to configure GPIO\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_CONFIG_FAILED", "Failed to configure GPIO");
             return;
         }
 
-        String json;
-        json.reserve(120);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"gpio\":";
-        json += String(gpio);
-        json += ",";
-        json += "\"mode\":\"";
-        json += ControllerGpioManager::modeToString(gpioMode);
-        json += "\",";
-        json += "\"configured\":true";
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonDocument response;
+        response["success"] = true;
+        response["gpio"] = gpio;
+        response["mode"] = ControllerGpioManager::modeToString(gpioMode);
+        response["configured"] = true;
+        ControllerJson::sendDocument(server, 200, response);
     }
 
     void setGpioValue(uint8_t gpio) {
         if (gpioManager == nullptr) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_MANAGER_UNAVAILABLE", "GPIO manager unavailable");
             return;
         }
-
         if (!isBoardPinExposed(gpio)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
-            );
+            ControllerJson::sendError(server, 404, "GPIO_NOT_FOUND", "GPIO is not exposed on this board");
             return;
         }
-
         if (isPinReserved(gpio) || gpioManager->isRuntimeReserved(gpio)) {
             sendReservedError(gpio);
             return;
         }
-
         GpioPinState state;
-
         if (!gpioManager->getPinState(gpio, state)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO not found\"}}"
-            );
+            ControllerJson::sendError(server, 404, "GPIO_NOT_FOUND", "GPIO not found");
             return;
         }
-
         if (!state.configured) {
-            server.send(
-                409,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_CONFIGURED\",\"message\":\"GPIO is not configured\"}}"
-            );
+            ControllerJson::sendError(server, 409, "GPIO_NOT_CONFIGURED", "GPIO is not configured");
             return;
         }
-
         if (state.mode != GpioMode::MODE_OUTPUT) {
-            server.send(
-                409,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_MODE_CONFLICT\",\"message\":\"GPIO must be configured as OUTPUT\"}}"
-            );
+            ControllerJson::sendError(server, 409, "GPIO_MODE_CONFLICT", "GPIO must be configured as OUTPUT");
             return;
         }
 
-        JsonDocument doc;
-
+        JsonDocument request;
         const DeserializationError error = deserializeJson(
-            doc,
+            request,
             server.arg("plain")
         );
-
-        if (error || !doc["value"].is<const char*>()) {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected JSON body with value\"}}"
-            );
+        if (error || !request["value"].is<const char*>()) {
+            ControllerJson::sendError(server, 400, "INVALID_JSON", "Expected JSON body with value");
             return;
         }
-
-        const char* requestedValue = doc["value"];
-
+        const char* requestedValue = request["value"];
         bool value;
-
-        if (strcmp(requestedValue, "HIGH") == 0) {
-            value = true;
-        }
-        else if (strcmp(requestedValue, "LOW") == 0) {
-            value = false;
-        }
+        if (strcmp(requestedValue, "HIGH") == 0) value = true;
+        else if (strcmp(requestedValue, "LOW") == 0) value = false;
         else {
-            server.send(
-                400,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"INVALID_VALUE\",\"message\":\"Value must be HIGH or LOW\"}}"
-            );
+            ControllerJson::sendError(server, 400, "INVALID_VALUE", "Value must be HIGH or LOW");
             return;
         }
-
         if (!gpioManager->writePin(gpio, value)) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_WRITE_FAILED\",\"message\":\"Failed to write GPIO\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_WRITE_FAILED", "Failed to write GPIO");
             return;
         }
 
-        String json;
-        json.reserve(100);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"gpio\":";
-        json += String(gpio);
-        json += ",";
-        json += "\"value\":\"";
-        json += value ? "HIGH" : "LOW";
-        json += "\"";
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonDocument response;
+        response["success"] = true;
+        response["gpio"] = gpio;
+        response["value"] = value ? "HIGH" : "LOW";
+        ControllerJson::sendDocument(server, 200, response);
     }
 
     void sendGpioPin(uint8_t gpio) {
         if (gpioManager == nullptr) {
-            server.send(
-                500,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_MANAGER_UNAVAILABLE\",\"message\":\"GPIO manager unavailable\"}}"
-            );
+            ControllerJson::sendError(server, 500, "GPIO_MANAGER_UNAVAILABLE", "GPIO manager unavailable");
             return;
         }
-
         if (!isBoardPinExposed(gpio)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO is not exposed on this board\"}}"
-            );
+            ControllerJson::sendError(server, 404, "GPIO_NOT_FOUND", "GPIO is not exposed on this board");
             return;
         }
-
         const PinInfo* info = findBoardPin(gpio);
-
         GpioPinState state;
-
         if (!gpioManager->getPinState(gpio, state)) {
-            server.send(
-                404,
-                "application/json",
-                "{\"success\":false,\"error\":{\"code\":\"GPIO_NOT_FOUND\",\"message\":\"GPIO not found\"}}"
-            );
+            ControllerJson::sendError(server, 404, "GPIO_NOT_FOUND", "GPIO not found");
             return;
         }
-
         uint8_t value = 0;
         const bool valueValid =
             !info->reserved &&
             state.configured &&
             gpioManager->readPin(gpio, value);
 
-        String json;
-        json.reserve(400);
-
-        json += "{";
-        json += "\"success\":true,";
-        json += "\"gpio\":";
-        json += String(gpio);
-        json += ",";
-        json += "\"mode\":\"";
-        json += ControllerGpioManager::modeToString(state.mode);
-        json += "\",";
-        json += "\"configured\":";
-        json += state.configured ? "true" : "false";
-        json += ",";
-        json += "\"value\":";
-
-        if (valueValid) {
-            json += String(value);
-        } else {
-            json += "null";
-        }
-
-        json += ",";
-
-        appendPinMetadata(json, *info);
-
-        json += "}";
-
-        server.send(200, "application/json", json);
+        JsonDocument response;
+        response["success"] = true;
+        response["gpio"] = gpio;
+        response["mode"] = ControllerGpioManager::modeToString(state.mode);
+        response["configured"] = state.configured;
+        if (valueValid) response["value"] = value;
+        else response["value"] = nullptr;
+        ControllerJson::appendPinMetadata(
+            response.as<JsonObject>(), *info, gpioManager->isRuntimeReserved(gpio)
+        );
+        ControllerJson::sendDocument(server, 200, response);
     }
+
+
 };
 
 #endif // ESP32_C3_CONTROLLER_WEB_SERVER_MANAGER_H

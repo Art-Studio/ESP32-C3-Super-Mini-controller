@@ -11,8 +11,10 @@ The browser loads dashboard CSS and JavaScript from externally hosted URLs.
 The ESP32 does not fetch or store those frontend files.
 
 The GPIO hardware map is defined centrally in
-`firmware/arduino/ESP32-C3-Controller/config/Pins.h`. The same metadata is
-provided to REST clients and the Dashboard through WebSocket messages.
+`firmware/arduino/ESP32-C3-Controller/config/Pins.h`. Shared JSON response,
+error and GPIO metadata helpers live in
+`firmware/arduino/ESP32-C3-Controller/core/JsonHelpers.h`, so REST and
+WebSocket expose the same hardware metadata rules.
 
 ## 2. Architecture Layers
 
@@ -73,6 +75,9 @@ The services are separate:
 | `GET` | `/dashboard` | HTML shell with external assets |
 | `GET` | `/api/health` | Health status |
 | `GET` | `/api/system` | Device/system information |
+| `GET` | `/api/system/reset` | External Software Reset settings |
+| `PUT` | `/api/system/reset` | Enable or disable External Software Reset |
+| `POST` | `/api/system/restart` | Schedule a software restart (HTTP 202) |
 | `GET` | `/api/gpio` | List exposed pins and hardware metadata |
 | `GET` | `/api/gpio/{pin}` | Read pin state and hardware metadata |
 | `PUT` | `/api/gpio/{pin}/mode` | Configure pin mode |
@@ -93,6 +98,24 @@ Value request:
 ```
 
 Supported values: `HIGH` and `LOW`.
+
+External Software Reset settings use:
+
+```http
+GET /api/system/reset
+PUT /api/system/reset
+Content-Type: application/json
+
+{"enabled":false}
+```
+
+The reset response contains `success`, `enabled` and `gpio`. A restart is
+scheduled with `POST /api/system/restart`; a successful request returns HTTP
+`202 Accepted`, while a duplicate pending request returns `409 Conflict`.
+
+Structured API errors use `success: false` and an `error` object containing
+`code` and `message`. The legacy `/api/web-settings` endpoint intentionally
+retains its `success` and `message` response shape for compatibility.
 
 GPIO list entries include `gpio`, `mode`, `configured`, `value` and the
 hardware metadata fields `label`, `flags`, `recommended`, `reserved`,
@@ -130,12 +153,14 @@ ws.onmessage = event => {
 
 **`initial_state`** is sent individually after a client connects. Its `data`
 object contains:
-- `system`: device name, firmware version, uptime and Wi-Fi state.
+- `system`: device name, firmware version, uptime, Wi-Fi state and `reset` state (`enabled`, `gpio`).
 - `gpio`: available pin count and the exposed pin list.
 
 Each GPIO entry includes state fields (`gpio`, `mode`, `configured`,
 `value`) and hardware metadata (`label`, `flags`, `recommended`, `reserved`,
 `function`, `restriction`).
+
+**`reset_changed`** is broadcast when External Software Reset is enabled or disabled. Its `data` object contains `enabled` and `gpio`. The firmware also broadcasts a `gpio_changed` event for that GPIO so clients receive updated reservation metadata.
 
 **`gpio_changed`** is broadcast when the GPIO Manager reports a pin
 configuration or value change. Its `data` object includes the changed pin's

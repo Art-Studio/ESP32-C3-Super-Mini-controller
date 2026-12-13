@@ -9,6 +9,7 @@
 #include "../config/Pins.h"
 
 #include "WiFiManager.h"
+#include "JsonHelpers.h"
 
 #include "../modules/GpioManager.h"
 #include "../modules/ExternalResetManager.h"
@@ -77,30 +78,6 @@ private:
     ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
-
-    void appendPinMetadata(
-        JsonObject pin,
-        const PinInfo& info
-    ) {
-        const bool runtimeReserved =
-            gpioManager &&
-            gpioManager->isRuntimeReserved(info.gpio);
-
-        pin["label"] = info.label;
-        pin["flags"] = info.flags;
-        pin["recommended"] = info.recommended;
-
-        pin["reserved"] = info.reserved || runtimeReserved;
-
-        if (runtimeReserved) {
-            pin["function"] = "External Software Reset";
-            pin["restriction"] =
-                "Reserved for External Software Reset on GPIO10.";
-        } else {
-            pin["function"] = info.function;
-            pin["restriction"] = info.restriction;
-        }
-    }
 
     static void handleGpioChange(
         void* context,
@@ -228,14 +205,13 @@ private:
         data["configured"] = state.configured;
 
         const PinInfo* info = findBoardPin(state.gpio);
-
-        if (info) {
-            appendPinMetadata(data, *info);
-        }
-
         const bool runtimeReserved =
             gpioManager &&
             gpioManager->isRuntimeReserved(state.gpio);
+
+        if (info) {
+            ControllerJson::appendPinMetadata(data, *info, runtimeReserved);
+        }
 
         if (info && (info->reserved || runtimeReserved)) {
             data["value"] = nullptr;
@@ -321,10 +297,10 @@ private:
 
             pin["configured"] = state.configured;
 
-            appendPinMetadata(pin, info);
-
             const bool runtimeReserved =
                 gpioManager->isRuntimeReserved(state.gpio);
+
+            ControllerJson::appendPinMetadata(pin, info, runtimeReserved);
 
             uint8_t value = 0;
 
