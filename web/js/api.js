@@ -44,3 +44,11 @@ export const testOnboardLed = () =>
     request('/api/system/led-test', {
         method: 'POST'
     });
+
+export const enterDeepSleep = durationSeconds =>
+    request('/api/system/deep-sleep', {
+        method: 'POST',
+        body: JSON.stringify({
+            duration_seconds: durationSeconds
+        })
+    });

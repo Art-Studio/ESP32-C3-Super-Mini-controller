@@ -265,6 +265,34 @@ h2 { margin: 0 0 5px; font-size: 21px; } h3 { margin: 0 0 5px; }
     background: #38bdf822;
 }
 
+/* Deep Sleep */
+
+.system-number-input {
+    width: 140px;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    outline: none;
+    background: var(--surface-light);
+    color: var(--text);
+    font: inherit;
+}
+
+.system-number-input:focus {
+    border-color: var(--accent);
+}
+
+.deep-sleep-button {
+    border-color: #38bdf855;
+    background: #38bdf810;
+    color: var(--accent);
+}
+
+.deep-sleep-button:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: #38bdf822;
+}
+
 @media (max-width: 900px) {
     .stats-grid, .feature-grid { grid-template-columns: repeat(2, 1fr); } .gpio-grid { grid-template-columns: repeat(2, 1fr); }
     .system-controls-grid {

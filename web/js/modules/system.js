@@ -2,7 +2,8 @@ import {
     setResetEnabled,
     restartSystem,
     setWifiSleepEnabled,
-    testOnboardLed
+    testOnboardLed,
+    enterDeepSleep
 } from '../api.js';
 
 let restartInProgress = false;
@@ -104,6 +105,50 @@ export function renderSystem(container, data) {
 
                 <p class="system-status-message"
                     id="led-test-message"
+                    role="status"></p>
+            </article>
+
+            <article class="card system-control-card">
+                <div class="system-card-heading">
+                    <div>
+                        <span class="card-label">POWER MANAGEMENT</span>
+                        <h3>Deep Sleep</h3>
+                    </div>
+                    <span class="status-badge">LOW POWER</span>
+                </div>
+
+                <p class="card-detail">
+                    Put the controller into Deep Sleep.
+                    Wake up using GPIO0 button or the configured timer.
+                </p>
+
+                <div class="system-control-row">
+                    <div>
+                        <label class="field-label" for="deep-sleep-duration">
+                            DURATION (SECONDS)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="deep-sleep-duration"
+                            class="system-number-input"
+                            min="1"
+                            max="86400"
+                            step="1"
+                            value="300"
+                        >
+                    </div>
+
+                    <button
+                        type="button"
+                        class="restart-button deep-sleep-button"
+                        id="deep-sleep-button">
+                        Enter Deep Sleep
+                    </button>
+                </div>
+
+                <p class="system-status-message"
+                    id="deep-sleep-message"
                     role="status"></p>
             </article>
 
@@ -274,6 +319,59 @@ export function renderSystem(container, data) {
             ledState.textContent = 'Ready to test';
             ledMessage.textContent = error.message;
             ledMessage.classList.add('error');
+        }
+    });
+
+    const deepSleepButton =
+        container.querySelector('#deep-sleep-button');
+
+    const deepSleepDuration =
+        container.querySelector('#deep-sleep-duration');
+
+    const deepSleepMessage =
+        container.querySelector('#deep-sleep-message');
+
+    deepSleepButton.addEventListener('click', async () => {
+        const duration = Number(deepSleepDuration.value);
+
+        if (
+            !Number.isSafeInteger(duration) ||
+            duration < 1 ||
+            duration > 86400
+        ) {
+            deepSleepMessage.textContent =
+                'Enter a duration between 1 and 86400 seconds.';
+
+            deepSleepMessage.classList.add('error');
+            return;
+        }
+
+        if (!window.confirm(
+            `Enter Deep Sleep for ${duration} seconds?\n\n` +
+            'The controller will disconnect from Wi-Fi.'
+        )) {
+            return;
+        }
+
+        deepSleepButton.disabled = true;
+        deepSleepDuration.disabled = true;
+
+        deepSleepMessage.className = 'system-status-message';
+        deepSleepMessage.textContent =
+            'Preparing Deep Sleep...';
+
+        try {
+            const result = await enterDeepSleep(duration);
+
+            deepSleepMessage.textContent =
+                result.message || 'Deep Sleep scheduled.';
+
+        } catch (error) {
+            deepSleepButton.disabled = false;
+            deepSleepDuration.disabled = false;
+
+            deepSleepMessage.textContent = error.message;
+            deepSleepMessage.classList.add('error');
         }
     });
 
