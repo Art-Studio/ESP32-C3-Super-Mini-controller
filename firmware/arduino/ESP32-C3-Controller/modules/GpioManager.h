@@ -33,6 +33,7 @@ class ControllerGpioManager {
 public:
     void begin() {
         for (size_t i = 0; i < BOARD_PIN_COUNT; i++) {
+            runtimeReserved[i] = false;
             pinStates[i].gpio = BOARD_PINS[i].gpio;
             pinStates[i].mode = GpioMode::UNCONFIGURED;
             pinStates[i].configured = false;
@@ -105,6 +106,50 @@ public:
                 }
             }
         }
+    }
+
+    bool reservePin(uint8_t gpio) {
+        if (!isBoardPinExposed(gpio) || isPinReserved(gpio)) {
+            return false;
+        }
+
+        const int index = findPinIndex(gpio);
+
+        if (index < 0) return false;
+
+        runtimeReserved[index] = true;
+
+        pinStates[index].configured = false;
+        pinStates[index].mode = GpioMode::UNCONFIGURED;
+
+        valueValid[index] = false;
+
+        return true;
+    }
+
+    bool releasePin(uint8_t gpio) {
+        const int index = findPinIndex(gpio);
+
+        if (index < 0 || !runtimeReserved[index]) {
+            return false;
+        }
+
+        runtimeReserved[index] = false;
+
+        pinStates[index].configured = false;
+        pinStates[index].mode = GpioMode::UNCONFIGURED;
+
+        valueValid[index] = false;
+
+        pinMode(gpio, INPUT);
+
+        return true;
+    }
+
+    bool isRuntimeReserved(uint8_t gpio) const {
+        const int index = findPinIndex(gpio);
+
+        return index >= 0 && runtimeReserved[index];
     }
 
     bool configurePin(uint8_t gpio, GpioMode mode) {
@@ -285,6 +330,7 @@ private:
     GpioPinState pinStates[BOARD_PIN_COUNT];
 
     uint8_t lastValues[BOARD_PIN_COUNT];
+    bool runtimeReserved[BOARD_PIN_COUNT] = {};
     bool valueValid[BOARD_PIN_COUNT];
 
     GpioChangeCallback changeCallback = nullptr;
