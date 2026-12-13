@@ -613,11 +613,13 @@ private:
     }
 
     void sendReservedError(uint8_t gpio) {
-        const PinInfo* pin = findBoardPin(gpio);
-        const bool runtimeReserved = gpioManager && gpioManager->isRuntimeReserved(gpio);
+        const bool runtimeReserved =
+            gpioManager && gpioManager->isRuntimeReserved(gpio);
+
         const char* message = runtimeReserved
-            ? "Reserved for External Software Reset."
-            : pin != nullptr ? pin->restriction : "GPIO is reserved";
+            ? "GPIO is temporarily reserved by a system function."
+            : "Reserved for a hardware function.";
+
         ControllerJson::sendError(server, 409, "GPIO_RESERVED", message);
     }
 

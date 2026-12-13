@@ -7,7 +7,7 @@
 #include "../config/Config.h"
 #include "GpioManager.h"
 
-#define EXTERNAL_RESET_GPIO 10
+#define EXTERNAL_RESET_GPIO 0
 #define EXTERNAL_RESET_DEBOUNCE_MS 50
 #define EXTERNAL_RESET_NAMESPACE "external-reset"
 

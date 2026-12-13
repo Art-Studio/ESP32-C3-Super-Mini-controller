@@ -50,8 +50,8 @@ inline void appendPinMetadata(
     target["reserved"] = pin.reserved || runtimeReserved;
 
     if (runtimeReserved) {
-        target["function"] = "External Software Reset";
-        target["restriction"] = "Reserved for External Software Reset on GPIO10.";
+        target["function"] = "System function";
+        target["restriction"] = "Temporarily reserved by a system function.";
     } else {
         target["function"] = pin.function;
         target["restriction"] = pin.restriction;

@@ -117,7 +117,7 @@ export function renderSystem(container, data) {
                 </div>
 
                 <p class="card-detail">
-                    Enable or disable external reset using GPIO10.
+                    Enable or disable external reset using GPIO0.
                 </p>
 
                 <div class="system-control-row">
@@ -323,7 +323,7 @@ export function updateResetStatus(container, reset) {
 
     toggle.checked = enabled;
     state.textContent = enabled ? 'Enabled' : 'Disabled';
-    gpio.textContent = `GPIO ${reset.gpio ?? 10}`;
+    gpio.textContent = `GPIO ${reset.gpio ?? 0}`;
 
     badge.textContent = enabled ? 'RESERVED' : 'AVAILABLE';
     badge.classList.toggle('online', !enabled);
