@@ -15,6 +15,7 @@
 #include "../modules/GpioManager.h"
 #include "../modules/OnboardLedManager.h"
 #include "../modules/ExternalResetManager.h"
+#include "../modules/DeepSleepManager.h"
 
 class ControllerWebServer {
 public:
@@ -23,7 +24,8 @@ public:
         ControllerGpioManager& gpio,
         ControllerWebSettings& settings,
         ControllerExternalReset& reset,
-        ControllerOnboardLed& led
+        ControllerOnboardLed& led,
+        ControllerDeepSleep& sleep
     ){
         if (started) return;
 
@@ -32,6 +34,7 @@ public:
         gpioManager = &gpio;
         onboardLed = &led;
         externalReset = &reset;
+        deepSleep = &sleep;
 
         server.on("/", HTTP_GET, [this]() {
             sendSettingsPage();
@@ -80,6 +83,10 @@ public:
             restartDevice();
         });
 
+        server.on("/api/system/deep-sleep", HTTP_POST, [this]() {
+            scheduleDeepSleep();
+        });
+
         server.on("/api/gpio", HTTP_GET, [this]() {
             sendGpioList();
         });
@@ -102,6 +109,22 @@ public:
 
         server.handleClient();
 
+        if (deepSleepPending &&
+            millis() - deepSleepRequestedAt >= DEEP_SLEEP_DELAY_MS) {
+
+            deepSleepPending = false;
+
+            Serial.println("[DeepSleep] Preparing system...");
+
+            server.stop();
+
+            wifiManager->shutdownForDeepSleep();
+
+            delay(100);
+
+            deepSleep->enter(deepSleepDurationSeconds);
+        }
+
         if (restartPending &&
             millis() - restartRequestedAt >= RESTART_DELAY_MS) {
 
@@ -119,6 +142,7 @@ private:
     ControllerGpioManager* gpioManager = nullptr;
     ControllerOnboardLed* onboardLed = nullptr;
     ControllerExternalReset* externalReset = nullptr;
+    ControllerDeepSleep* deepSleep = nullptr;
 
     bool started = false;
 
@@ -126,6 +150,13 @@ private:
     unsigned long restartRequestedAt = 0;
 
     static constexpr unsigned long RESTART_DELAY_MS = 300;
+
+    bool deepSleepPending = false;
+    unsigned long deepSleepRequestedAt = 0;
+
+    uint64_t deepSleepDurationSeconds = 0;
+
+    static constexpr unsigned long DEEP_SLEEP_DELAY_MS = 700;
 
     String escapeHtml(const String& value) {
         String result;
@@ -477,6 +508,91 @@ private:
         response["message"] = "LED test started";
 
         ControllerJson::sendDocument(server, 202, response);
+    }
+
+    void scheduleDeepSleep() {
+        if (!deepSleep || !wifiManager || !gpioManager) {
+            ControllerJson::sendError(
+                server,
+                503,
+                "DEEP_SLEEP_UNAVAILABLE",
+                "Deep Sleep manager unavailable"
+            );
+            return;
+        }
+
+        if (deepSleepPending || restartPending) {
+            ControllerJson::sendError(
+                server,
+                409,
+                "SYSTEM_TRANSITION_PENDING",
+                "Another system transition is already scheduled"
+            );
+            return;
+        }
+
+        JsonDocument request;
+
+        const DeserializationError error = deserializeJson(
+            request,
+            server.arg("plain")
+        );
+
+        if (error ||
+            !request["duration_seconds"].is<uint64_t>()) {
+
+            ControllerJson::sendError(
+                server,
+                400,
+                "INVALID_JSON",
+                "Expected positive integer duration_seconds"
+            );
+            return;
+        }
+
+        const uint64_t duration =
+            request["duration_seconds"].as<uint64_t>();
+
+        if (duration == 0 ||
+            duration > UINT64_MAX / 1000000ULL) {
+
+            ControllerJson::sendError(
+                server,
+                400,
+                "INVALID_DURATION",
+                "Invalid Deep Sleep duration"
+            );
+            return;
+        }
+
+        if (digitalRead(DEEP_SLEEP_GPIO) == LOW) {
+            ControllerJson::sendError(
+                server,
+                409,
+                "WAKE_BUTTON_PRESSED",
+                "Release GPIO0 button before entering Deep Sleep"
+            );
+            return;
+        }
+
+        deepSleepDurationSeconds = duration;
+        deepSleepRequestedAt = millis();
+        deepSleepPending = true;
+
+        JsonDocument response;
+
+        response["success"] = true;
+        response["scheduled"] = true;
+        response["duration_seconds"] = duration;
+        response["wake_gpio"] = DEEP_SLEEP_GPIO;
+        response["message"] = "Deep Sleep scheduled";
+
+        ControllerJson::sendDocument(server, 202, response);
+
+        Serial.printf(
+            "[DeepSleep] Scheduled for %llu seconds.\n",
+            static_cast<unsigned long long>(duration)
+        );
     }
 
     void restartDevice() {

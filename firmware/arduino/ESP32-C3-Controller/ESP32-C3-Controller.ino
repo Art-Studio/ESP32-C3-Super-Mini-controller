@@ -149,7 +149,8 @@ void setup() {
         gpioManager,
         webSettings,
         externalReset,
-        onboardLed
+        onboardLed,
+        deepSleep
     );
 
     webSocket.begin(

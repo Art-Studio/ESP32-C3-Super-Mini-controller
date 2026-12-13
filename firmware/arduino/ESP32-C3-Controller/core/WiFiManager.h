@@ -109,6 +109,19 @@ public:
         Serial.println("[WiFi] Enabling connection...");
     }
 
+    void shutdownForDeepSleep() {
+        if (!started) return;
+
+        manuallyDisabled = true;
+        wasConnected = false;
+
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
+
+        Serial.println("[WiFi] Disabled for Deep Sleep.");
+    }
+
     bool setSleepEnabled(bool enabled) {
         if (!started || !preferencesReady) {
             return false;
