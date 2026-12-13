@@ -61,6 +61,10 @@ public:
             updateResetSettings();
         });
 
+        server.on("/api/system/restart", HTTP_POST, [this]() {
+            restartDevice();
+        });
+
         server.on("/api/gpio", HTTP_GET, [this]() {
             sendGpioList();
         });
@@ -80,7 +84,16 @@ public:
 
     void loop() {
         if (!started) return;
+
         server.handleClient();
+
+        if (restartPending &&
+            millis() - restartRequestedAt >= RESTART_DELAY_MS) {
+
+            Serial.println("[SYSTEM] Restarting device...");
+
+            ESP.restart();
+        }
     }
 
 private:
@@ -92,6 +105,11 @@ private:
     ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
+
+    bool restartPending = false;
+    unsigned long restartRequestedAt = 0;
+
+    static constexpr unsigned long RESTART_DELAY_MS = 300;
 
     String escapeHtml(const String& value) {
         String result;
@@ -423,7 +441,7 @@ private:
         json += "}";
 
         json += ",";
-        
+
         json += "\"reset\":{";
         json += "\"enabled\":";
         json += externalReset->isEnabled() ? "true" : "false";
@@ -460,6 +478,28 @@ private:
         json += "}";
 
         server.send(200, "application/json", json);
+    }
+
+    void restartDevice() {
+        if (restartPending) {
+            server.send(
+                409,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"RESTART_PENDING\",\"message\":\"Device restart is already scheduled\"}}"
+            );
+            return;
+        }
+
+        restartPending = true;
+        restartRequestedAt = millis();
+
+        server.send(
+            202,
+            "application/json",
+            "{\"success\":true,\"message\":\"Device restart scheduled\"}"
+        );
+
+        Serial.println("[SYSTEM] Software restart scheduled.");
     }
 
     void updateResetSettings() {
