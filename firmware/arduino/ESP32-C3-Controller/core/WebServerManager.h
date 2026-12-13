@@ -13,6 +13,7 @@
 #include "JsonHelpers.h"
 
 #include "../modules/GpioManager.h"
+#include "../modules/OnboardLedManager.h"
 #include "../modules/ExternalResetManager.h"
 
 class ControllerWebServer {
@@ -21,13 +22,15 @@ public:
         ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
         ControllerWebSettings& settings,
-        ControllerExternalReset& reset
+        ControllerExternalReset& reset,
+        ControllerOnboardLed& led
     ){
         if (started) return;
 
         wifiManager = &wifi;
         webSettings = &settings;
         gpioManager = &gpio;
+        onboardLed = &led;
         externalReset = &reset;
 
         server.on("/", HTTP_GET, [this]() {
@@ -67,6 +70,10 @@ public:
 
         server.on("/api/system/wifi-sleep", HTTP_PUT, [this]() {
             updateWifiSleepSettings();
+        });
+
+        server.on("/api/system/led-test", HTTP_POST, [this]() {
+            startLedTest();
         });
 
         server.on("/api/system/restart", HTTP_POST, [this]() {
@@ -110,6 +117,7 @@ private:
     ControllerWiFiManager* wifiManager = nullptr;
     ControllerWebSettings* webSettings = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerOnboardLed* onboardLed = nullptr;
     ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
@@ -429,6 +437,46 @@ private:
         response["mode"] = enabled ? "MIN_MODEM" : "NONE";
 
         ControllerJson::sendDocument(server, 200, response);
+    }
+
+    void startLedTest() {
+        if (onboardLed == nullptr) {
+            ControllerJson::sendError(
+                server,
+                503,
+                "LED_UNAVAILABLE",
+                "Onboard LED manager unavailable"
+            );
+            return;
+        }
+
+        if (onboardLed->isTesting()) {
+            ControllerJson::sendError(
+                server,
+                409,
+                "LED_TEST_RUNNING",
+                "LED test is already running"
+            );
+            return;
+        }
+
+        if (!onboardLed->startTest()) {
+            ControllerJson::sendError(
+                server,
+                409,
+                "LED_GPIO_BUSY",
+                "GPIO8 is reserved or currently configured"
+            );
+            return;
+        }
+
+        JsonDocument response;
+
+        response["success"] = true;
+        response["gpio"] = 8;
+        response["message"] = "LED test started";
+
+        ControllerJson::sendDocument(server, 202, response);
     }
 
     void restartDevice() {

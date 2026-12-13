@@ -5,6 +5,7 @@
 #include "secrets.h"
 
 #include "modules/GpioManager.h"
+#include "modules/OnboardLedManager.h"
 #include "modules/ExternalResetManager.h"
 
 #include "core/WebSettingsManager.h"
@@ -13,6 +14,7 @@
 #include "core/WebSocketManager.h"
 
 ControllerGpioManager gpioManager;
+ControllerOnboardLed onboardLed;
 ControllerExternalReset externalReset;
 ControllerWebSettings webSettings;
 ControllerWiFiManager wifiManager;
@@ -132,6 +134,7 @@ void setup() {
     printSystemInfo();
 
     gpioManager.begin();
+    onboardLed.begin(gpioManager);
     externalReset.begin(gpioManager);
 
     webSettings.begin();
@@ -142,7 +145,8 @@ void setup() {
         wifiManager,
         gpioManager,
         webSettings,
-        externalReset
+        externalReset,
+        onboardLed
     );
 
     webSocket.begin(
@@ -164,6 +168,7 @@ void loop() {
     webServer.loop();
     webSocket.loop();
     gpioManager.pollChanges();
+    onboardLed.loop();
     externalReset.loop();
 
     if (currentMillis - lastStatusUpdate >=

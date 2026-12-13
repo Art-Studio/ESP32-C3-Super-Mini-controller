@@ -254,6 +254,17 @@ h2 { margin: 0 0 5px; font-size: 21px; } h3 { margin: 0 0 5px; }
     cursor: wait;
 }
 
+.led-test-button {
+    border-color: #38bdf855;
+    background: #38bdf810;
+    color: var(--accent);
+}
+
+.led-test-button:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: #38bdf822;
+}
+
 @media (max-width: 900px) {
     .stats-grid, .feature-grid { grid-template-columns: repeat(2, 1fr); } .gpio-grid { grid-template-columns: repeat(2, 1fr); }
     .system-controls-grid {

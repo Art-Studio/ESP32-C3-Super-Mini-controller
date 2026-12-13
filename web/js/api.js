@@ -39,3 +39,8 @@ export const setWifiSleepEnabled = enabled =>
         method: 'PUT',
         body: JSON.stringify({ enabled })
     });
+
+export const testOnboardLed = () =>
+    request('/api/system/led-test', {
+        method: 'POST'
+    });

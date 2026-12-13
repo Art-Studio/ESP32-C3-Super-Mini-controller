@@ -1,7 +1,8 @@
 import {
     setResetEnabled,
     restartSystem,
-    setWifiSleepEnabled
+    setWifiSleepEnabled,
+    testOnboardLed
 } from '../api.js';
 
 let restartInProgress = false;
@@ -72,6 +73,37 @@ export function renderSystem(container, data) {
                 </div>
 
                 <p class="system-status-message" id="wifi-sleep-message"
+                    role="status"></p>
+            </article>
+
+            <article class="card system-control-card">
+                <div class="system-card-heading">
+                    <div>
+                        <span class="card-label">HARDWARE TEST</span>
+                        <h3>Onboard LED</h3>
+                    </div>
+                    <span class="status-badge">GPIO8</span>
+                </div>
+
+                <p class="card-detail">
+                    Test the onboard LED using GPIO8.
+                    The pin is temporarily reserved during the test.
+                </p>
+
+                <div class="system-control-row">
+                    <span class="card-detail" id="led-test-state">
+                        Ready to test
+                    </span>
+
+                    <button type="button"
+                        class="restart-button led-test-button"
+                        id="led-test-button">
+                        Test LED
+                    </button>
+                </div>
+
+                <p class="system-status-message"
+                    id="led-test-message"
                     role="status"></p>
             </article>
 
@@ -210,6 +242,38 @@ export function renderSystem(container, data) {
             message.classList.add('error');
         } finally {
             wifiSleepToggle.disabled = false;
+        }
+    });
+
+    const ledButton = container.querySelector('#led-test-button');
+    const ledState = container.querySelector('#led-test-state');
+    const ledMessage = container.querySelector('#led-test-message');
+
+    let ledTestTimeout = null;
+
+    ledButton.addEventListener('click', async () => {
+        ledButton.disabled = true;
+        ledState.textContent = 'Testing...';
+        ledMessage.textContent = 'LED test started.';
+        ledMessage.className = 'system-status-message';
+
+        try {
+            await testOnboardLed();
+
+            ledMessage.textContent =
+                'Watch the onboard LED. Test takes approximately 2 seconds.';
+
+            ledTestTimeout = setTimeout(() => {
+                ledButton.disabled = false;
+                ledState.textContent = 'Ready to test';
+                ledMessage.textContent = 'Test completed.';
+            }, 2500);
+
+        } catch (error) {
+            ledButton.disabled = false;
+            ledState.textContent = 'Ready to test';
+            ledMessage.textContent = error.message;
+            ledMessage.classList.add('error');
         }
     });
 
