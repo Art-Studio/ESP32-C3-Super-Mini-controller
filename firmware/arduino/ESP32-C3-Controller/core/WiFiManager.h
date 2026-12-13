@@ -3,8 +3,11 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Preferences.h>
 
 #include "../config/Config.h"
+
+#define WIFI_POWER_NAMESPACE "wifi-power"
 
 class ControllerWiFiManager {
 public:
@@ -14,14 +17,31 @@ public:
         savedSsid = ssid;
         savedPassword = password;
 
+        if (!preferences.begin(WIFI_POWER_NAMESPACE, false)) {
+            Serial.println("[WiFi] Preferences initialization failed.");
+        } else {
+            preferencesReady = true;
+            sleepEnabled = preferences.getBool("sleep_enabled", true);
+        }
+
         Serial.println("[WiFi] Initializing...");
 
         WiFi.mode(WIFI_STA);
+
+        if (!WiFi.setSleep(sleepEnabled)) {
+            Serial.println("[WiFi] Failed to configure power save mode.");
+        }
+
         WiFi.setAutoReconnect(true);
         WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
 
         lastReconnectAttempt = millis();
         started = true;
+
+        Serial.printf(
+            "[WiFi] Modem Sleep: %s\n",
+            sleepEnabled ? "Enabled" : "Disabled"
+        );
 
         Serial.println("[WiFi] Connection started.");
     }
@@ -80,12 +100,44 @@ public:
         manuallyDisabled = false;
 
         WiFi.mode(WIFI_STA);
+        WiFi.setSleep(sleepEnabled);
         WiFi.setAutoReconnect(true);
         WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
 
         lastReconnectAttempt = millis();
 
         Serial.println("[WiFi] Enabling connection...");
+    }
+
+    bool setSleepEnabled(bool enabled) {
+        if (!started || !preferencesReady) {
+            return false;
+        }
+
+        if (!WiFi.setSleep(enabled)) {
+            Serial.println("[WiFi] Failed to change Modem Sleep.");
+            return false;
+        }
+
+        if (preferences.putBool("sleep_enabled", enabled) == 0) {
+            WiFi.setSleep(sleepEnabled);
+
+            Serial.println("[WiFi] Failed to save power settings.");
+            return false;
+        }
+
+        sleepEnabled = enabled;
+
+        Serial.printf(
+            "[WiFi] Modem Sleep: %s\n",
+            enabled ? "Enabled" : "Disabled"
+        );
+
+        return true;
+    }
+
+    bool isSleepEnabled() const {
+        return sleepEnabled;
     }
 
     bool isConnected() const {
@@ -108,6 +160,11 @@ private:
     bool started = false;
     bool wasConnected = false;
     bool manuallyDisabled = false;
+
+    bool sleepEnabled = true;
+    bool preferencesReady = false;
+
+    Preferences preferences;
 
     String savedSsid;
     String savedPassword;

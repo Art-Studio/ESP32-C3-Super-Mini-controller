@@ -18,7 +18,7 @@
 class ControllerWebServer {
 public:
     void begin(
-        const ControllerWiFiManager& wifi,
+        ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
         ControllerWebSettings& settings,
         ControllerExternalReset& reset
@@ -61,6 +61,14 @@ public:
             updateResetSettings();
         });
 
+        server.on("/api/system/wifi-sleep", HTTP_GET, [this]() {
+            sendWifiSleepSettings();
+        });
+
+        server.on("/api/system/wifi-sleep", HTTP_PUT, [this]() {
+            updateWifiSleepSettings();
+        });
+
         server.on("/api/system/restart", HTTP_POST, [this]() {
             restartDevice();
         });
@@ -99,7 +107,7 @@ public:
 private:
     WebServer server{WEB_SERVER_PORT};
 
-    const ControllerWiFiManager* wifiManager = nullptr;
+    ControllerWiFiManager* wifiManager = nullptr;
     ControllerWebSettings* webSettings = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
     ControllerExternalReset* externalReset = nullptr;
@@ -324,6 +332,7 @@ private:
         doc["uptime_seconds"] = millis() / 1000;
 
         JsonObject wifi = doc["wifi"].to<JsonObject>();
+        wifi["sleep_enabled"] = wifiManager->isSleepEnabled();
         wifi["enabled"] = wifiManager->isEnabled();
         wifi["connected"] = wifiConnected;
         if (wifiConnected) {
@@ -353,6 +362,73 @@ private:
         doc["enabled"] = externalReset->isEnabled();
         doc["gpio"] = externalReset->getGpio();
         ControllerJson::sendDocument(server, 200, doc);
+    }
+
+    void sendWifiSleepSettings() {
+        if (wifiManager == nullptr) {
+            ControllerJson::sendError(
+                server, 503,
+                "WIFI_UNAVAILABLE",
+                "Wi-Fi manager unavailable"
+            );
+            return;
+        }
+
+        JsonDocument doc;
+
+        doc["success"] = true;
+        doc["enabled"] = wifiManager->isSleepEnabled();
+        doc["mode"] = wifiManager->isSleepEnabled()
+            ? "MIN_MODEM"
+            : "NONE";
+
+        ControllerJson::sendDocument(server, 200, doc);
+    }
+
+    void updateWifiSleepSettings() {
+        if (wifiManager == nullptr) {
+            ControllerJson::sendError(
+                server, 503,
+                "WIFI_UNAVAILABLE",
+                "Wi-Fi manager unavailable"
+            );
+            return;
+        }
+
+        JsonDocument request;
+
+        const DeserializationError error = deserializeJson(
+            request,
+            server.arg("plain")
+        );
+
+        if (error || !request["enabled"].is<bool>()) {
+            ControllerJson::sendError(
+                server, 400,
+                "INVALID_JSON",
+                "Expected boolean enabled"
+            );
+            return;
+        }
+
+        const bool enabled = request["enabled"].as<bool>();
+
+        if (!wifiManager->setSleepEnabled(enabled)) {
+            ControllerJson::sendError(
+                server, 500,
+                "WIFI_SLEEP_UPDATE_FAILED",
+                "Failed to update Wi-Fi power settings"
+            );
+            return;
+        }
+
+        JsonDocument response;
+
+        response["success"] = true;
+        response["enabled"] = wifiManager->isSleepEnabled();
+        response["mode"] = enabled ? "MIN_MODEM" : "NONE";
+
+        ControllerJson::sendDocument(server, 200, response);
     }
 
     void restartDevice() {

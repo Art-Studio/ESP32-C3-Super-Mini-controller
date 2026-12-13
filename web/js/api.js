@@ -30,3 +30,12 @@ export const setResetEnabled = enabled => request('/api/system/reset', {
 export const restartSystem = () => request('/api/system/restart', {
     method: 'POST'
 });
+
+export const getWifiSleep = () =>
+    request('/api/system/wifi-sleep');
+
+export const setWifiSleepEnabled = enabled =>
+    request('/api/system/wifi-sleep', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled })
+    });

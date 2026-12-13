@@ -1,6 +1,7 @@
 import {
     setResetEnabled,
-    restartSystem
+    restartSystem,
+    setWifiSleepEnabled
 } from '../api.js';
 
 let restartInProgress = false;
@@ -43,6 +44,36 @@ export function renderSystem(container, data) {
         </div>
 
         <div class="system-controls-grid">
+
+            <article class="card system-control-card">
+                <div class="system-card-heading">
+                    <div>
+                        <span class="card-label">POWER MANAGEMENT</span>
+                        <h3>Wi-Fi Modem Sleep</h3>
+                    </div>
+                    <span id="wifi-sleep-badge" class="status-badge"></span>
+                </div>
+
+                <p class="card-detail">
+                    Reduce Wi-Fi power consumption while maintaining
+                    the connection to the access point.
+                </p>
+
+                <div class="system-control-row">
+                    <div>
+                        <strong id="wifi-sleep-state">Loading...</strong>
+                        <span class="card-detail">Minimum modem power save</span>
+                    </div>
+
+                    <label class="switch">
+                        <input type="checkbox" id="wifi-sleep-toggle">
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+
+                <p class="system-status-message" id="wifi-sleep-message"
+                    role="status"></p>
+            </article>
 
             <article class="card system-control-card">
                 <div class="system-card-heading">
@@ -154,6 +185,34 @@ export function renderSystem(container, data) {
         }
     });
 
+    updateWifiSleepStatus(container, wifi.sleep_enabled);
+
+    const wifiSleepToggle = container.querySelector('#wifi-sleep-toggle');
+
+    wifiSleepToggle.addEventListener('change', async () => {
+        const enabled = wifiSleepToggle.checked;
+
+        wifiSleepToggle.disabled = true;
+
+        const message = container.querySelector('#wifi-sleep-message');
+        message.textContent = 'Updating settings...';
+        message.className = 'system-status-message';
+
+        try {
+            const result = await setWifiSleepEnabled(enabled);
+
+            updateWifiSleepStatus(container, result.enabled);
+
+            message.textContent = 'Settings updated successfully.';
+        } catch (error) {
+            wifiSleepToggle.checked = !enabled;
+            message.textContent = error.message;
+            message.classList.add('error');
+        } finally {
+            wifiSleepToggle.disabled = false;
+        }
+    });
+
     const restartButton = container.querySelector('#restart-button');
 
     restartButton.addEventListener('click', async () => {
@@ -221,4 +280,26 @@ function formatUptime(seconds) {
     return days
         ? `${days}d ${hours}h ${minutes}m`
         : `${hours}h ${minutes}m`;
+}
+
+function updateWifiSleepStatus(container, enabled) {
+    const toggle = container.querySelector('#wifi-sleep-toggle');
+    const state = container.querySelector('#wifi-sleep-state');
+    const badge = container.querySelector('#wifi-sleep-badge');
+
+    if (!toggle || !state || !badge) return;
+
+    const active = Boolean(enabled);
+
+    toggle.checked = active;
+
+    state.textContent = active
+        ? 'Enabled'
+        : 'Disabled';
+
+    badge.textContent = active
+        ? 'POWER SAVE'
+        : 'PERFORMANCE';
+
+    badge.classList.toggle('online', active);
 }
