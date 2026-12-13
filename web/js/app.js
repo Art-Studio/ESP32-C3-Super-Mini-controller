@@ -2,11 +2,17 @@ import { getSystem } from './api.js';
 import { initTabs } from './tabs.js';
 import { connectWebSocket } from './websocket.js';
 
-import { renderSystem } from './modules/system.js';
+import {
+    renderSystem,
+    updateResetStatus,
+    completeRestart
+} from './modules/system.js';
+
 import {
     renderGpio,
     updateGpioPin
 } from './modules/gpio.js';
+
 import { renderNetwork } from './modules/network.js';
 import { renderPeripherals } from './modules/peripherals.js';
 import { renderAbout } from './modules/about.js';
@@ -63,6 +69,7 @@ export function initApp() {
     let loading = false;
     let apiConnected = false;
     let websocketStatus = 'connecting';
+    let latestReset = null;
 
     function updateConnectionStatus() {
         const indicator = app.querySelector('#connection-indicator');
@@ -93,7 +100,18 @@ export function initApp() {
         try {
             const system = await getSystem();
 
+            completeRestart();
+
+            if (system.reset) {
+                latestReset = system.reset;
+            }
+
             renderSystem(panel('system'), system);
+
+            if (latestReset) {
+                updateResetStatus(panel('system'), latestReset);
+            }
+
             renderNetwork(panel('network'), system);
             renderAbout(panel('about'), system);
 
@@ -132,6 +150,15 @@ export function initApp() {
                         );
                     }
 
+                    if (message.data?.system?.reset) {
+                        latestReset = message.data.system.reset;
+
+                        updateResetStatus(
+                            panel('system'),
+                            latestReset
+                        );
+                    }
+
                     break;
 
                 case 'gpio_changed':
@@ -148,9 +175,11 @@ export function initApp() {
                     break;
 
                 case 'reset_changed':
+                    latestReset = message.data;
+
                     updateResetStatus(
                         panel('system'),
-                        message.data
+                        latestReset
                     );
                     break;
 

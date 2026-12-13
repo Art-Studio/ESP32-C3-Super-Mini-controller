@@ -26,3 +26,7 @@ export const setResetEnabled = enabled => request('/api/system/reset', {
     method: 'PUT',
     body: JSON.stringify({ enabled })
 });
+
+export const restartSystem = () => request('/api/system/restart', {
+    method: 'POST'
+});
