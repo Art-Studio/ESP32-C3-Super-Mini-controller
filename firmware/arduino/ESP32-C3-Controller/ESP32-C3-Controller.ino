@@ -141,7 +141,8 @@ void setup() {
     webServer.begin(
         wifiManager,
         gpioManager,
-        webSettings
+        webSettings,
+        externalReset
     );
 
     webSocket.begin(

@@ -12,19 +12,22 @@
 #include "WiFiManager.h"
 
 #include "../modules/GpioManager.h"
+#include "../modules/ExternalResetManager.h"
 
 class ControllerWebServer {
 public:
     void begin(
         const ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
-        ControllerWebSettings& settings
-    ) {
+        ControllerWebSettings& settings,
+        ControllerExternalReset& reset
+    ){
         if (started) return;
 
         wifiManager = &wifi;
-        gpioManager = &gpio;
         webSettings = &settings;
+        gpioManager = &gpio;
+        externalReset = &reset;
 
         server.on("/", HTTP_GET, [this]() {
             sendSettingsPage();
@@ -48,6 +51,14 @@ public:
 
         server.on("/api/system", HTTP_GET, [this]() {
             sendSystemInfo();
+        });
+
+        server.on("/api/system/reset", HTTP_GET, [this]() {
+            sendResetSettings();
+        });
+
+        server.on("/api/system/reset", HTTP_PUT, [this]() {
+            updateResetSettings();
         });
 
         server.on("/api/gpio", HTTP_GET, [this]() {
@@ -78,6 +89,7 @@ private:
     const ControllerWiFiManager* wifiManager = nullptr;
     ControllerWebSettings* webSettings = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
 
@@ -101,6 +113,10 @@ private:
 
     // Append hardware metadata shared by REST GPIO responses.
     void appendPinMetadata(String& json, const PinInfo& pin) {
+        const bool runtimeReserved =
+            gpioManager != nullptr &&
+            gpioManager->isRuntimeReserved(pin.gpio);
+
         json += "\"label\":\"";
         json += pin.label;
         json += "\",";
@@ -114,15 +130,27 @@ private:
         json += ",";
 
         json += "\"reserved\":";
-        json += pin.reserved ? "true" : "false";
+        json += (pin.reserved || runtimeReserved) ? "true" : "false";
         json += ",";
 
         json += "\"function\":\"";
-        json += pin.function;
+
+        if (runtimeReserved) {
+            json += "External Software Reset";
+        } else {
+            json += pin.function;
+        }
+
         json += "\",";
 
         json += "\"restriction\":\"";
-        json += pin.restriction;
+
+        if (runtimeReserved) {
+            json += "Reserved for External Software Reset on GPIO10.";
+        } else {
+            json += pin.restriction;
+        }
+
         json += "\"";
     }
 
@@ -394,6 +422,91 @@ private:
         json += String(BOARD_PIN_COUNT);
         json += "}";
 
+        json += "\"reset\":{";
+        json += "\"enabled\":";
+        json += externalReset->isEnabled() ? "true" : "false";
+        json += ",";
+        json += "\"gpio\":";
+        json += String(externalReset->getGpio());
+        json += "}";
+
+        json += "}";
+
+        server.send(200, "application/json", json);
+    }
+
+    void sendResetSettings() {
+        if (externalReset == nullptr) {
+            server.send(
+                503,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"RESET_UNAVAILABLE\",\"message\":\"External Reset unavailable\"}}"
+            );
+            return;
+        }
+
+        String json;
+        json.reserve(100);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"enabled\":";
+        json += externalReset->isEnabled() ? "true" : "false";
+        json += ",";
+        json += "\"gpio\":";
+        json += String(externalReset->getGpio());
+        json += "}";
+
+        server.send(200, "application/json", json);
+    }
+
+    void updateResetSettings() {
+        if (externalReset == nullptr) {
+            server.send(
+                503,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"RESET_UNAVAILABLE\",\"message\":\"External Reset unavailable\"}}"
+            );
+            return;
+        }
+
+        JsonDocument doc;
+
+        const DeserializationError error = deserializeJson(
+            doc,
+            server.arg("plain")
+        );
+
+        if (error || !doc["enabled"].is<bool>()) {
+            server.send(
+                400,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"INVALID_JSON\",\"message\":\"Expected boolean enabled\"}}"
+            );
+            return;
+        }
+
+        const bool enabled = doc["enabled"].as<bool>();
+
+        if (!externalReset->setEnabled(enabled)) {
+            server.send(
+                500,
+                "application/json",
+                "{\"success\":false,\"error\":{\"code\":\"RESET_UPDATE_FAILED\",\"message\":\"Failed to update External Reset\"}}"
+            );
+            return;
+        }
+
+        String json;
+        json.reserve(100);
+
+        json += "{";
+        json += "\"success\":true,";
+        json += "\"enabled\":";
+        json += externalReset->isEnabled() ? "true" : "false";
+        json += ",";
+        json += "\"gpio\":";
+        json += String(externalReset->getGpio());
         json += "}";
 
         server.send(200, "application/json", json);
@@ -565,6 +678,9 @@ private:
 
     void sendReservedError(uint8_t gpio) {
         const PinInfo* pin = findBoardPin(gpio);
+        const bool runtimeReserved =
+            gpioManager != nullptr &&
+            gpioManager->isRuntimeReserved(gpio);
 
         String json;
         json.reserve(220);
@@ -575,9 +691,11 @@ private:
         json += "\"code\":\"GPIO_RESERVED\",";
         json += "\"message\":\"";
 
-        json += pin != nullptr
-            ? pin->restriction
-            : "GPIO is reserved";
+        json += runtimeReserved
+            ? "Reserved for External Software Reset."
+            : pin != nullptr
+                ? pin->restriction
+                : "GPIO is reserved";
 
         json += "\"}";
         json += "}";
@@ -604,7 +722,7 @@ private:
             return;
         }
 
-        if (isPinReserved(gpio)) {
+        if (isPinReserved(gpio) || gpioManager->isRuntimeReserved(gpio)) {
             sendReservedError(gpio);
             return;
         }
@@ -695,7 +813,7 @@ private:
             return;
         }
 
-        if (isPinReserved(gpio)) {
+        if (isPinReserved(gpio) || gpioManager->isRuntimeReserved(gpio)) {
             sendReservedError(gpio);
             return;
         }
