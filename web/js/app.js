@@ -16,6 +16,10 @@ import {
 
 import { renderNetwork } from './modules/network.js';
 import { renderPeripherals } from './modules/peripherals.js';
+import {
+    renderAdc,
+    updateAdcChannel
+} from './modules/adc.js';
 import { renderAbout } from './modules/about.js';
 
 const REFRESH_INTERVAL = 5000;
@@ -157,6 +161,13 @@ export function initApp() {
                         );
                     }
 
+                    if (Array.isArray(message.data?.adc?.channels)) {
+                        renderAdc(
+                            panel('peripherals'),
+                            message.data.adc.channels
+                        );
+                    }
+
                     if (message.data?.system?.reset) {
                         latestReset = message.data.system.reset;
 
@@ -179,6 +190,13 @@ export function initApp() {
                         message.data
                     );
 
+                    break;
+
+                case 'adc_changed':
+                    updateAdcChannel(
+                        panel('peripherals'),
+                        message.data
+                    );
                     break;
 
                 case 'reset_changed':
