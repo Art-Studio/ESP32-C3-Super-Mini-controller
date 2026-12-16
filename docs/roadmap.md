@@ -43,6 +43,7 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Add frontend loading, connection and API error handling.
 - [x] Add Wi-Fi Modem Sleep, onboard LED test, External Software Reset, restart and Deep Sleep controls.
 - [x] Preserve System panel input state during periodic data refresh.
+- [ ] Add ADC controls and live readings to the Dashboard.
 
 ## Phase 4 — Real-time communication and system control
 
@@ -74,19 +75,36 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Use ArduinoJson for REST JSON response construction.
 - [x] Add shared JSON response and error helpers.
 - [x] Share GPIO metadata generation between REST and WebSocket.
+- [x] Add shared ADC channel JSON serialization.
 - [x] Preserve endpoint-specific response shapes for compatibility.
-- [x] Verify REST health, system, GPIO and Reset endpoints.
+- [x] Verify REST health, system, GPIO, Reset and ADC endpoints.
 - [x] Verify reserved GPIO error status and payload.
 - [x] Document REST endpoints and response structures.
 - [x] Document WebSocket events and payload structure.
 - [x] Document Wi-Fi Modem Sleep and Deep Sleep behavior.
 - [x] Document GPIO0 reset/wake-up sharing and GPIO8 LED test.
-- [x] Update README and architecture/hardware/roadmap documentation.
+- [x] Document ADC architecture, API and hardware configuration.
 
 ## Phase 6 — ADC and PWM
 
-- [ ] Validate ESP32-C3 ADC channel mapping against the selected Arduino Core and board.
-- [ ] Implement ADC monitoring.
+### ADC
+
+- [x] Validate ESP32-C3 ADC channel mapping against the selected Arduino Core and board.
+- [x] Implement dedicated ADC Manager.
+- [x] Implement ADC monitoring on GPIO1 (ADC1_CH1).
+- [x] Implement ADC monitoring on GPIO3 (ADC1_CH3).
+- [x] Reserve analog pins through GpioManager.
+- [x] Implement averaged 12-bit ADC measurements.
+- [x] Implement calibrated millivolt readings.
+- [x] Implement REST endpoint (`GET /api/adc`).
+- [x] Implement WebSocket `adc_changed` event.
+- [x] Include ADC measurements in WebSocket `initial_state`.
+- [x] Verify independent potentiometer operation on hardware.
+- [x] Verify ADC operation while Wi-Fi is connected.
+- [ ] Verify voltage measurement accuracy across the full input range.
+
+### PWM
+
 - [ ] Implement PWM configuration.
 - [ ] Support frequency and duty-cycle control.
 
@@ -110,7 +128,7 @@ This roadmap reflects the current repository implementation and the verification
 - [ ] Verify GPIO input change notifications with physical external signals.
 - [ ] Verify pull-up and pull-down electrical behavior.
 - [ ] Verify GPIO output behavior under intended external loads.
-- [ ] Verify ADC measurements.
+- [ ] Verify ADC voltage accuracy.
 - [ ] Verify PWM.
 - [ ] Verify I2C.
 - [ ] Verify SPI.
@@ -118,6 +136,6 @@ This roadmap reflects the current repository implementation and the verification
 ## Next development priorities
 
 1. Complete electrical verification of GPIO inputs, pull-up/pull-down modes and external loads.
-2. Validate ADC behavior and implement ADC monitoring.
-3. Implement PWM, then proceed to I2C and SPI.
+2. Complete ADC voltage accuracy verification and implement PWM.
+3. Implement I2C and SPI.
 4. Plan authentication and authorization before exposing the controller beyond a trusted local network.

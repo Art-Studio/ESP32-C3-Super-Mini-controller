@@ -1,7 +1,7 @@
 # Hardware Test Bench
 
 **Platform:** ESP32-C3 Super Mini  
-**Test Bench Version:** 1.0  
+**Test Bench Version:** 1.1  
 **Firmware:** ESP32-C3 Controller  
 **Hardware Logic:** 3.3 V
 
@@ -25,11 +25,11 @@
 
 | GPIO | Purpose | Status |
 |---|---|---|
-| GPIO0 | External Software Reset / Deep Sleep Wake-up | Implemented |
-| GPIO1 | ADC1_CH1 / GPIO | Planned |
+| GPIO0 | External Software Reset / Deep Sleep Wake-up | Implemented and tested |
+| GPIO1 | ADC1_CH1 / Potentiometer 1 | ADC implemented; reserved while ADC manager is active |
 | GPIO2 | ADC1_CH2 / GPIO | Restricted |
-| GPIO3 | ADC1_CH3 / GPIO | Planned |
-| GPIO8 | Onboard LED test | Implemented |
+| GPIO3 | ADC1_CH3 / Potentiometer 2 | ADC implemented; reserved while ADC manager is active |
+| GPIO8 | Onboard LED test | Implemented and tested |
 | GPIO9 | BOOT button | Reserved |
 | GPIO10 | General-purpose GPIO / PWM | Available |
 
@@ -49,18 +49,22 @@ The authoritative pin configuration is maintained in `config/Pins.h`.
 
 ### ADC
 
-- [ ] GPIO1 analog input
-- [ ] GPIO3 analog input
-- [ ] Potentiometer voltage measurement
-- [ ] ADC raw value verification
-- [ ] Voltage conversion
-- [ ] Measurement stability
-- [ ] Wi-Fi interference evaluation
+- [x] GPIO1 analog input (ADC1_CH1).
+- [x] GPIO3 analog input (ADC1_CH3).
+- [x] Independent potentiometer operation.
+- [x] Raw ADC readings respond to potentiometer rotation.
+- [x] 12-bit raw readings (0–4095).
+- [x] ADC operation while Wi-Fi is connected.
+- [x] ADC pin reservation through GpioManager.
+- [x] REST endpoint (`GET /api/adc`).
+- [x] WebSocket `adc_changed` event.
+- [x] ADC data in WebSocket `initial_state`.
+- [ ] Verify calibrated voltage accuracy across the full input range.
 
 ### PWM
 
 - [ ] LED brightness control
-- [ ] Duty Cycle adjustment
+- [ ] Duty-cycle adjustment
 - [ ] Frequency adjustment
 - [ ] Multiple PWM channels
 - [ ] PWM stability
@@ -97,6 +101,20 @@ Planned external equipment:
 
 ## 5. Test Results
 
-All physical test results must be recorded separately from software implementation status.
+All physical test results must be recorded separately from software implementation status. A feature marked as implemented does not automatically mean that its electrical behavior has been fully verified.
 
-A feature marked as implemented does not automatically mean its electrical behavior has been fully verified on the Hardware Test Bench.
+### ADC hardware observations
+
+GPIO1 and GPIO3 were tested with two independent potentiometers.
+
+Observed behavior:
+
+- Both channels respond independently to potentiometer rotation.
+- Raw ADC readings change across the available 12-bit range.
+- ADC monitoring operates while Wi-Fi is connected.
+- The ADC manager reserves both pins successfully.
+- REST and WebSocket ADC integration passed the user's tests.
+
+The reported voltage reached approximately 2960 mV while the raw reading approached 4095. This suggests that the ADC may be saturating before the full potentiometer voltage range is reached.
+
+Voltage accuracy across the complete input range has not been verified. Do not treat the reported millivolt value as a precision measurement outside the ADC's effective measurement range.
