@@ -11,6 +11,7 @@
 #define ADC_UPDATE_INTERVAL_MS 100
 #define ADC_SAMPLES_COUNT 16
 #define ADC_RESOLUTION_BITS 12
+#define ADC_CHANGE_THRESHOLD_RAW 8
 
 struct AdcChannelState {
     uint8_t gpio;
@@ -174,6 +175,8 @@ private:
     unsigned long lastUpdate = 0;
 
     AdcChangeCallback changeCallback = nullptr;
+    uint16_t lastNotifiedRaw[CHANNEL_COUNT] = {};
+    bool notificationValid[CHANNEL_COUNT] = {};
 
     void* callbackContext = nullptr;
 
@@ -185,30 +188,45 @@ private:
         const uint8_t pin = channels[index].gpio;
 
         for (uint8_t sample = 0;
-             sample < ADC_SAMPLES_COUNT;
-             sample++) {
+            sample < ADC_SAMPLES_COUNT;
+            sample++) {
 
             rawSum += analogRead(pin);
-
             voltageSum += analogReadMilliVolts(pin);
         }
 
-        channels[index].raw =
+        const uint16_t newRaw =
             (rawSum + ADC_SAMPLES_COUNT / 2) /
             ADC_SAMPLES_COUNT;
 
-        channels[index].voltageMv =
+        const uint32_t newVoltage =
             (voltageSum + ADC_SAMPLES_COUNT / 2) /
             ADC_SAMPLES_COUNT;
 
+        channels[index].raw = newRaw;
+        channels[index].voltageMv = newVoltage;
         channels[index].valid = true;
 
-        if (changeCallback != nullptr) {
+        const uint16_t difference =
+            newRaw > lastNotifiedRaw[index]
+                ? newRaw - lastNotifiedRaw[index]
+                : lastNotifiedRaw[index] - newRaw;
 
-            changeCallback(
-                callbackContext,
-                channels[index]
-            );
+        const bool changed =
+            !notificationValid[index] ||
+            difference >= ADC_CHANGE_THRESHOLD_RAW;
+
+        if (changed) {
+
+            lastNotifiedRaw[index] = newRaw;
+            notificationValid[index] = true;
+
+            if (changeCallback != nullptr) {
+                changeCallback(
+                    callbackContext,
+                    channels[index]
+                );
+            }
         }
     }
 

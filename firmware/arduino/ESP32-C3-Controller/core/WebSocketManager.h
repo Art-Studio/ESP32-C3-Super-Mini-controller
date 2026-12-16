@@ -12,6 +12,7 @@
 #include "JsonHelpers.h"
 
 #include "../modules/GpioManager.h"
+#include "../modules/AdcManager.h"
 #include "../modules/ExternalResetManager.h"
 
 class ControllerWebSocket {
@@ -19,16 +20,23 @@ public:
     void begin(
         const ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
+        ControllerAdcManager& adc,
         ControllerExternalReset& reset
     ){
         if (started) return;
 
         wifiManager = &wifi;
         gpioManager = &gpio;
+        adcManager = &adc;
         externalReset = &reset;
 
         gpioManager->setChangeCallback(
             &ControllerWebSocket::handleGpioChange,
+            this
+        );
+
+        adcManager->setChangeCallback(
+            &ControllerWebSocket::handleAdcChange,
             this
         );
 
@@ -75,6 +83,7 @@ private:
 
     const ControllerWiFiManager* wifiManager = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerAdcManager* adcManager = nullptr;
     ControllerExternalReset* externalReset = nullptr;
 
     bool started = false;
@@ -235,8 +244,46 @@ private:
         );
     }
 
+    static void handleAdcChange(
+        void* context,
+        const AdcChannelState& state
+    ) {
+        auto* instance =
+            static_cast<ControllerWebSocket*>(context);
+
+        if (!instance) return;
+
+        instance->sendAdcChanged(state);
+    }
+
+    void sendAdcChanged(
+        const AdcChannelState& state
+    ) {
+        if (!started) return;
+
+        JsonDocument doc;
+
+        doc["event"] = "adc_changed";
+
+        JsonObject data =
+            doc["data"].to<JsonObject>();
+
+        ControllerJson::appendAdcChannel(
+            data,
+            state
+        );
+
+        String json;
+        serializeJson(doc, json);
+
+        webSocket.broadcastTXT(json);
+    }
+
     void sendInitialState(uint8_t clientNum) {
-        if (!wifiManager || !gpioManager || !externalReset) return;
+        if (!wifiManager ||
+            !gpioManager ||
+            !adcManager ||
+            !externalReset) return;
 
         JsonDocument doc;
 
@@ -314,6 +361,32 @@ private:
             } else {
                 pin["value"] = nullptr;
             }
+        }
+
+        JsonObject adc = data["adc"].to<JsonObject>();
+
+        adc["count"] = adcManager->getChannelCount();
+
+        JsonArray channels =
+            adc["channels"].to<JsonArray>();
+
+        for (size_t i = 0;
+            i < adcManager->getChannelCount();
+            i++) {
+
+            AdcChannelState state;
+
+            if (!adcManager->getChannelState(i, state)) {
+                continue;
+            }
+
+            JsonObject channel =
+                channels.add<JsonObject>();
+
+            ControllerJson::appendAdcChannel(
+                channel,
+                state
+            );
         }
 
         String json;

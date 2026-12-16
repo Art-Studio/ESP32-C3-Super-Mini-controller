@@ -150,6 +150,7 @@ void setup() {
     webServer.begin(
         wifiManager,
         gpioManager,
+        adcManager,
         webSettings,
         externalReset,
         onboardLed,
@@ -159,6 +160,7 @@ void setup() {
     webSocket.begin(
         wifiManager,
         gpioManager,
+        adcManager,
         externalReset
     );
 
@@ -178,32 +180,6 @@ void loop() {
     adcManager.loop();
     onboardLed.loop();
     externalReset.loop();
-
-    // Временно диагностический вывод:
-    static unsigned long lastAdcDebug = 0;
-
-    if (millis() - lastAdcDebug >= 1000) {
-
-        lastAdcDebug = millis();
-
-        AdcChannelState state;
-
-        for (size_t i = 0;
-            i < adcManager.getChannelCount();
-            i++) {
-
-            if (adcManager.getChannelState(i, state)) {
-
-                Serial.printf(
-                    "[ADC] GPIO%u | RAW: %u | Voltage: %u mV\n",
-                    state.gpio,
-                    state.raw,
-                    state.voltageMv
-                );
-            }
-        }
-    }
-    // end debug
 
     if (currentMillis - lastStatusUpdate >=
         SYSTEM_INFO_UPDATE_INTERVAL_MS) {

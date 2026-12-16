@@ -13,6 +13,7 @@
 #include "JsonHelpers.h"
 
 #include "../modules/GpioManager.h"
+#include "../modules/AdcManager.h"
 #include "../modules/OnboardLedManager.h"
 #include "../modules/ExternalResetManager.h"
 #include "../modules/DeepSleepManager.h"
@@ -22,6 +23,7 @@ public:
     void begin(
         ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
+        ControllerAdcManager& adc,
         ControllerWebSettings& settings,
         ControllerExternalReset& reset,
         ControllerOnboardLed& led,
@@ -32,6 +34,7 @@ public:
         wifiManager = &wifi;
         webSettings = &settings;
         gpioManager = &gpio;
+        adcManager = &adc;
         onboardLed = &led;
         externalReset = &reset;
         deepSleep = &sleep;
@@ -91,6 +94,10 @@ public:
             sendGpioList();
         });
 
+        server.on("/api/adc", HTTP_GET, [this]() {
+            sendAdcReadings();
+        });
+
         server.onNotFound([this]() {
             handleNotFound();
         });
@@ -140,6 +147,7 @@ private:
     ControllerWiFiManager* wifiManager = nullptr;
     ControllerWebSettings* webSettings = nullptr;
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerAdcManager* adcManager = nullptr;
     ControllerOnboardLed* onboardLed = nullptr;
     ControllerExternalReset* externalReset = nullptr;
     ControllerDeepSleep* deepSleep = nullptr;
@@ -647,6 +655,51 @@ private:
                 pin, info, gpioManager->isRuntimeReserved(info.gpio)
             );
         }
+        ControllerJson::sendDocument(server, 200, doc);
+    }
+
+    void sendAdcReadings() {
+
+        if (adcManager == nullptr ||
+            !adcManager->isInitialized()) {
+
+            ControllerJson::sendError(
+                server,
+                503,
+                "ADC_UNAVAILABLE",
+                "ADC Manager unavailable"
+            );
+
+            return;
+        }
+
+        JsonDocument doc;
+
+        doc["success"] = true;
+        doc["count"] = adcManager->getChannelCount();
+
+        JsonArray channels =
+            doc["channels"].to<JsonArray>();
+
+        for (size_t i = 0;
+            i < adcManager->getChannelCount();
+            i++) {
+
+            AdcChannelState state;
+
+            if (!adcManager->getChannelState(i, state)) {
+                continue;
+            }
+
+            JsonObject channel =
+                channels.add<JsonObject>();
+
+            ControllerJson::appendAdcChannel(
+                channel,
+                state
+            );
+        }
+
         ControllerJson::sendDocument(server, 200, doc);
     }
 
