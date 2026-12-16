@@ -5,6 +5,7 @@
 #include "secrets.h"
 
 #include "modules/GpioManager.h"
+#include "modules/AdcManager.h"
 #include "modules/OnboardLedManager.h"
 #include "modules/ExternalResetManager.h"
 #include "modules/DeepSleepManager.h"
@@ -19,6 +20,7 @@ ControllerWiFiManager wifiManager;
 ControllerWebServer webServer;
 ControllerWebSocket webSocket;
 ControllerGpioManager gpioManager;
+ControllerAdcManager adcManager;
 ControllerOnboardLed onboardLed;
 ControllerExternalReset externalReset;
 ControllerDeepSleep deepSleep;
@@ -136,6 +138,7 @@ void setup() {
     printSystemInfo();
 
     gpioManager.begin();
+    adcManager.begin(gpioManager);
     onboardLed.begin(gpioManager);
     externalReset.begin(gpioManager);
     deepSleep.begin(gpioManager);
@@ -172,8 +175,35 @@ void loop() {
     webServer.loop();
     webSocket.loop();
     gpioManager.pollChanges();
+    adcManager.loop();
     onboardLed.loop();
     externalReset.loop();
+
+    // Временно диагностический вывод:
+    static unsigned long lastAdcDebug = 0;
+
+    if (millis() - lastAdcDebug >= 1000) {
+
+        lastAdcDebug = millis();
+
+        AdcChannelState state;
+
+        for (size_t i = 0;
+            i < adcManager.getChannelCount();
+            i++) {
+
+            if (adcManager.getChannelState(i, state)) {
+
+                Serial.printf(
+                    "[ADC] GPIO%u | RAW: %u | Voltage: %u mV\n",
+                    state.gpio,
+                    state.raw,
+                    state.voltageMv
+                );
+            }
+        }
+    }
+    // end debug
 
     if (currentMillis - lastStatusUpdate >=
         SYSTEM_INFO_UPDATE_INTERVAL_MS) {
