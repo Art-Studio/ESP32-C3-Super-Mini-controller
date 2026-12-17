@@ -342,6 +342,13 @@ private:
 
         const uint16_t ownerId = ownerIdFor(a.gpio);
         if (a.type == PeripheralType::ADC) {
+
+            Serial.printf(
+                "[DEBUG] Starting ADC GPIO%u name='%s'\n",
+                a.gpio,
+                a.name
+            );
+
             if (!adcManager->addChannel(a.gpio, a.name, ownerId)) {
                 setError(a, "ADC_START_FAILED",
                     "GPIO is not ADC-capable or is owned by another runtime component.");

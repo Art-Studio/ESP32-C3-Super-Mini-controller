@@ -97,10 +97,23 @@ public:
                 return PeripheralConfigLoadResult::INVALID_ASSIGNMENT;
 
             const char* name = item["name"].as<const char*>();
+
+            Serial.printf("[DEBUG] NVS name: '%s'\n", name);
+            Serial.print("[DEBUG] NVS name bytes:");
+
+            for (size_t i = 0; i <= strlen(name); ++i) {
+                Serial.printf(" %02X", static_cast<uint8_t>(name[i]));
+            }
+
+            Serial.println();
+
             const size_t nameLength = strlen(name);
             if (nameLength == 0 || nameLength > PERIPHERAL_NAME_MAX_LENGTH)
                 return PeripheralConfigLoadResult::INVALID_ASSIGNMENT;
             memcpy(assignment.name, name, nameLength + 1);
+
+            Serial.printf("[DEBUG] Assignment name: '%s'\n", assignment.name);
+
             assignment.enabled = item["enabled"].as<bool>();
 
             const size_t settingsLength = serializeJson(

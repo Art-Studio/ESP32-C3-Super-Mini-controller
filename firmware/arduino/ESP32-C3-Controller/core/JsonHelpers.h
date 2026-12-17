@@ -65,7 +65,10 @@ namespace ControllerJson {
     ) {
         target["gpio"] = state.gpio;
         target["channel"] = state.channel;
-        target["name"] = state.name;
+
+        const String channelName(state.name);
+        target["name"] = channelName;
+
         target["raw"] = state.raw;
         target["voltage_mv"] = state.voltageMv;
         target["valid"] = state.valid;
