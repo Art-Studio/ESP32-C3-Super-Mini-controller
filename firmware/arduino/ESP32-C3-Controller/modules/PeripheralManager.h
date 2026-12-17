@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../config/Pins.h"
+#include "AdcManager.h"
 #include "GpioManager.h"
 #include "PeripheralConfig.h"
 #include "PeripheralConfigStore.h"
@@ -13,19 +14,23 @@
 class ControllerPeripheralManager {
 public:
     bool begin(ControllerGpioManager& gpio,
+               ControllerAdcManager& adc,
                ControllerPeripheralConfigStore& store) {
         if (initialized) return true;
         gpioManager = &gpio;
+        adcManager = &adc;
         configStore = &store;
 
-        if (!store.isInitialized()) {
-            Serial.println("[PeripheralManager] Config store is not initialized.");
+        if (!store.isInitialized() || !adc.isInitialized()) {
+            Serial.println("[PeripheralManager] GPIO, ADC or config store is unavailable.");
             return false;
         }
 
         initialized = true;
+        adcManager->setObserverCallback(&ControllerPeripheralManager::handleAdcUpdate, this);
         desiredConfig.clear();
 
+        const bool hadStoredConfig = configStore->hasStoredConfiguration();
         const PeripheralConfigLoadResult result = configStore->load(desiredConfig);
         if (result == PeripheralConfigLoadResult::NOT_INITIALIZED) {
             initialized = false;
@@ -39,11 +44,18 @@ public:
             return false;
         }
 
+        // Seed legacy ADC defaults only on a genuinely clean NVS. A stored
+        // empty configuration is an intentional user choice and stays empty.
+        if (result == PeripheralConfigLoadResult::EMPTY && !hadStoredConfig) {
+            if (!seedDefaultAdcAssignments()) {
+                Serial.println("[PeripheralManager] Default ADC configuration could not be saved.");
+                return false;
+            }
+        }
+
         Serial.printf("[PeripheralManager] Restoring %u assignment(s).\n",
             static_cast<unsigned int>(desiredConfig.count));
 
-        // Each device is restored independently. A conflict or unavailable
-        // executor must not prevent unrelated assignments from starting.
         for (size_t i = 0; i < desiredConfig.count; ++i) {
             const PeripheralAssignment& assignment = desiredConfig.assignments[i];
             if (assignment.enabled) startAssignment(assignment);
@@ -52,8 +64,6 @@ public:
         return true;
     }
 
-    // Replace the complete desired configuration. Persistence is committed
-    // before runtime reconciliation; failed devices remain visible as errors.
     bool applyAssignment(const PeripheralConfig& config) {
         if (!ready()) return false;
         if (config.schemaVersion != PERIPHERAL_CONFIG_SCHEMA_VERSION ||
@@ -67,31 +77,25 @@ public:
         }
 
         const PeripheralConfig previousConfig = desiredConfig;
-
-        // Stop existing runtime instances first. If any exact-owner release
-        // fails, restore already stopped devices and leave NVS untouched.
         for (size_t i = 0; i < previousConfig.count; ++i) {
             if (!stopAssignment(previousConfig.assignments[i])) {
-                for (size_t j = 0; j < i; ++j) {
+                for (size_t j = 0; j < i; ++j)
                     if (previousConfig.assignments[j].enabled)
                         startAssignment(previousConfig.assignments[j]);
-                }
                 return false;
             }
         }
 
         if (!configStore->save(candidate)) {
             Serial.println("[PeripheralManager] Configuration persistence failed.");
-            for (size_t i = 0; i < previousConfig.count; ++i) {
+            for (size_t i = 0; i < previousConfig.count; ++i)
                 if (previousConfig.assignments[i].enabled)
                     startAssignment(previousConfig.assignments[i]);
-            }
             return false;
         }
 
         desiredConfig = candidate;
         registry.clear();
-
         for (size_t i = 0; i < desiredConfig.count; ++i) {
             const PeripheralAssignment& assignment = desiredConfig.assignments[i];
             if (assignment.enabled) startAssignment(assignment);
@@ -100,25 +104,22 @@ public:
         return true;
     }
 
-    // Transactional single-GPIO update: if persistence fails, the old
-    // runtime is restored where possible.
     bool applyAssignment(const PeripheralAssignment& assignment) {
         if (!ready()) return false;
         PeripheralConfig candidate = desiredConfig;
         const int oldIndex = candidate.findByGpio(assignment.gpio);
-        if (oldIndex >= 0) {
-            candidate.assignments[oldIndex] = assignment;
-        } else {
+        if (oldIndex >= 0) candidate.assignments[oldIndex] = assignment;
+        else {
             if (candidate.count >= PERIPHERAL_MAX_ASSIGNMENTS) return false;
             candidate.assignments[candidate.count++] = assignment;
         }
-        if (!isValidAssignment(assignment, configWithoutGpio(desiredConfig, assignment.gpio)))
+        if (!isValidAssignment(assignment,
+                               configWithoutGpio(desiredConfig, assignment.gpio)))
             return false;
 
         PeripheralAssignment previous;
         const bool hadPrevious = oldIndex >= 0;
         if (hadPrevious) previous = desiredConfig.assignments[oldIndex];
-
         if (hadPrevious && !stopAssignment(previous)) return false;
 
         if (assignment.enabled && !startAssignment(assignment)) {
@@ -126,7 +127,6 @@ public:
             else registry.remove(assignment.gpio);
             return false;
         }
-
         if (!assignment.enabled) setStoppedState(assignment);
 
         if (!configStore->save(candidate)) {
@@ -135,7 +135,6 @@ public:
             else registry.remove(assignment.gpio);
             return false;
         }
-
         desiredConfig = candidate;
         return true;
     }
@@ -144,7 +143,6 @@ public:
         if (!ready()) return false;
         const int index = desiredConfig.findByGpio(gpio);
         if (index < 0) return true;
-
         const PeripheralAssignment previous = desiredConfig.assignments[index];
         if (!stopAssignment(previous)) return false;
 
@@ -159,7 +157,6 @@ public:
             if (previous.enabled) startAssignment(previous);
             return false;
         }
-
         desiredConfig = candidate;
         registry.remove(gpio);
         return true;
@@ -174,7 +171,6 @@ public:
         PeripheralAssignment previous = desiredConfig.assignments[index];
         PeripheralAssignment updated = previous;
         updated.enabled = enabled;
-
         if (previous.enabled && !stopAssignment(previous)) return false;
         if (enabled && !startAssignment(updated)) {
             if (previous.enabled) startAssignment(previous);
@@ -190,37 +186,32 @@ public:
             else setStoppedState(previous);
             return false;
         }
-
         desiredConfig = candidate;
         return true;
     }
 
-    void loop() {
-        // Digital input values and change notifications are polled centrally
-        // by GpioManager::pollChanges(). Specialized executors will add work here.
-    }
+    void loop() {}
 
     bool getDeviceState(const char* id, PeripheralRuntimeState& state) const {
         return registry.getById(id, state);
     }
-
     bool getDeviceState(uint8_t gpio, PeripheralRuntimeState& state) const {
         return registry.getByGpio(gpio, state);
     }
-
     const ControllerPeripheralRegistry& getRegistry() const { return registry; }
     const PeripheralConfig& getDesiredConfig() const { return desiredConfig; }
 
 private:
     ControllerGpioManager* gpioManager = nullptr;
+    ControllerAdcManager* adcManager = nullptr;
     ControllerPeripheralConfigStore* configStore = nullptr;
     ControllerPeripheralRegistry registry;
     PeripheralConfig desiredConfig;
     bool initialized = false;
 
     bool ready() const {
-        return initialized && gpioManager && configStore &&
-               configStore->isInitialized();
+        return initialized && gpioManager && adcManager && configStore &&
+               adcManager->isInitialized() && configStore->isInitialized();
     }
 
     static uint16_t ownerIdFor(uint8_t gpio) {
@@ -229,6 +220,49 @@ private:
 
     static void makeId(uint8_t gpio, char* out, size_t size) {
         snprintf(out, size, "gpio-%u", static_cast<unsigned int>(gpio));
+    }
+
+    static void handleAdcUpdate(void* context, const AdcChannelState& adcState) {
+        ControllerPeripheralManager* self =
+            static_cast<ControllerPeripheralManager*>(context);
+        if (!self) return;
+        PeripheralRuntimeState runtime;
+        if (!self->registry.getByGpio(adcState.gpio, runtime) ||
+            runtime.type != PeripheralType::ADC ||
+            runtime.status != PeripheralLifecycle::RUNNING)
+            return;
+        runtime.adcRaw = adcState.raw;
+        runtime.adcVoltageMv = adcState.voltageMv;
+        runtime.adcDataValid = adcState.valid;
+        self->registry.upsert(runtime);
+    }
+
+    bool seedDefaultAdcAssignments() {
+        PeripheralConfig defaults;
+        defaults.clear();
+        appendDefaultAdc(defaults, 1, "Potentiometer 1");
+        appendDefaultAdc(defaults, 3, "Potentiometer 2");
+
+        if (!configStore->save(defaults)) return false;
+        desiredConfig = defaults;
+        Serial.printf("[PeripheralManager] Seeded %u default ADC assignment(s).\n",
+            static_cast<unsigned int>(desiredConfig.count));
+        return true;
+    }
+
+    static void appendDefaultAdc(PeripheralConfig& config,
+                                 uint8_t gpio, const char* name) {
+        const PinInfo* info = findBoardPin(gpio);
+        if (!info || isPinReserved(gpio) ||
+            info->adcUnit == ADC_UNIT_NONE || info->adcChannel < 0 ||
+            config.count >= PERIPHERAL_MAX_ASSIGNMENTS)
+            return;
+        PeripheralAssignment& assignment = config.assignments[config.count++];
+        assignment.gpio = gpio;
+        assignment.type = PeripheralType::ADC;
+        strncpy(assignment.name, name, sizeof(assignment.name) - 1);
+        assignment.enabled = true;
+        strcpy(assignment.settingsJson, "{}");
     }
 
     bool isValidAssignment(const PeripheralAssignment& a,
@@ -255,10 +289,9 @@ private:
                                        uint8_t gpio) const {
         PeripheralConfig result;
         result.clear();
-        for (size_t i = 0; i < source.count; ++i) {
+        for (size_t i = 0; i < source.count; ++i)
             if (source.assignments[i].gpio != gpio)
                 result.assignments[result.count++] = source.assignments[i];
-        }
         return result;
     }
 
@@ -302,10 +335,29 @@ private:
     bool startAssignment(const PeripheralAssignment& a) {
         if (!ready()) return false;
 
-        if (a.type == PeripheralType::ADC || a.type == PeripheralType::PWM) {
+        PeripheralRuntimeState state;
+        fillState(a, state);
+        state.status = PeripheralLifecycle::STARTING;
+        registry.upsert(state);
+
+        const uint16_t ownerId = ownerIdFor(a.gpio);
+        if (a.type == PeripheralType::ADC) {
+            if (!adcManager->addChannel(a.gpio, a.name, ownerId)) {
+                setError(a, "ADC_START_FAILED",
+                    "GPIO is not ADC-capable or is owned by another runtime component.");
+                return false;
+            }
+            state.status = PeripheralLifecycle::RUNNING;
+            registry.upsert(state);
+            Serial.printf("[PeripheralManager] ADC %s started on GPIO%u.\n",
+                state.id, a.gpio);
+            return true;
+        }
+
+        if (a.type == PeripheralType::PWM) {
             setError(a, "PERIPHERAL_EXECUTOR_UNAVAILABLE",
-                     "This peripheral executor is not implemented yet.");
-            return true; // desired config is retained; never claim the GPIO
+                     "PWM peripheral executor is not implemented yet.");
+            return true;
         }
 
         const GpioMode mode = toGpioMode(a.type);
@@ -314,17 +366,11 @@ private:
             return false;
         }
 
-        PeripheralRuntimeState state;
-        fillState(a, state);
-        state.status = PeripheralLifecycle::STARTING;
-        registry.upsert(state);
-
-        const uint16_t ownerId = ownerIdFor(a.gpio);
         if (!gpioManager->acquirePin(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
-            setError(a, "GPIO_OWNED", "GPIO is reserved or owned by another runtime component.");
+            setError(a, "GPIO_OWNED",
+                     "GPIO is reserved or owned by another runtime component.");
             return false;
         }
-
         if (!gpioManager->configurePinOwned(
                 a.gpio, mode, GpioOwner::PERIPHERAL, ownerId)) {
             gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId);
@@ -347,14 +393,24 @@ private:
         registry.upsert(state);
 
         const uint16_t ownerId = ownerIdFor(a.gpio);
-        if (gpioManager->isOwnedBy(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
-            if (!gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
-                setError(a, "PERIPHERAL_STOP_FAILED", "GPIO ownership release failed.");
+        if (a.type == PeripheralType::ADC) {
+            if (!adcManager || !adcManager->removeChannel(a.gpio, ownerId)) {
+                setError(a, "ADC_STOP_FAILED",
+                         "ADC channel could not release its GPIO ownership.");
                 return false;
             }
-        } else if (gpioManager->getPinOwner(a.gpio) == GpioOwner::PERIPHERAL) {
-            setError(a, "GPIO_OWNER_MISMATCH", "GPIO is owned by another peripheral instance.");
-            return false;
+        } else if (a.type != PeripheralType::PWM) {
+            if (gpioManager->isOwnedBy(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
+                if (!gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
+                    setError(a, "PERIPHERAL_STOP_FAILED",
+                             "GPIO ownership release failed.");
+                    return false;
+                }
+            } else if (gpioManager->getPinOwner(a.gpio) != GpioOwner::NONE) {
+                setError(a, "GPIO_OWNER_MISMATCH",
+                         "GPIO is owned by another runtime component.");
+                return false;
+            }
         }
         setStoppedState(a);
         return true;

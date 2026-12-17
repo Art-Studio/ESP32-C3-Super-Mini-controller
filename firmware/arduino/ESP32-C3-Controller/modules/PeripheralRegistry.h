@@ -29,6 +29,11 @@ struct PeripheralRuntimeState {
     char errorMessage[96] = {};
     bool valueValid = false;
     uint8_t value = 0;
+
+    // Runtime-only ADC telemetry; never persisted in PeripheralConfig.
+    uint16_t adcRaw = 0;
+    uint32_t adcVoltageMv = 0;
+    bool adcDataValid = false;
 };
 
 class ControllerPeripheralRegistry {
