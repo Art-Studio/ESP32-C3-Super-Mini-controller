@@ -321,13 +321,18 @@ private:
         const PeripheralAssignment& assignment,
         const PeripheralRuntimeState& runtime
     ) {
-        target["id"] = runtime.id;
+        // Keep owned String instances while adding fixed char buffers to the
+        // ArduinoJson document. This mirrors the proven ADC name workaround
+        // in JsonHelpers::appendAdcChannel and avoids corrupted UTF-8 frames.
+        const String peripheralId(runtime.id);
+        const String assignmentName(assignment.name);
+        target["id"] = peripheralId;
         target["gpio"] = assignment.gpio;
 
         JsonObject config = target["assignment"].to<JsonObject>();
         config["gpio"] = assignment.gpio;
         config["type"] = peripheralTypeToString(assignment.type);
-        config["name"] = assignment.name;
+        config["name"] = assignmentName;
         config["enabled"] = assignment.enabled;
         JsonDocument settingsDocument;
         const DeserializationError settingsError =
@@ -340,10 +345,18 @@ private:
 
         JsonObject state = target["runtime"].to<JsonObject>();
         state["status"] = peripheralLifecycleToString(runtime.status);
-        if (runtime.errorCode[0]) state["error_code"] = runtime.errorCode;
-        else state["error_code"] = nullptr;
-        if (runtime.errorMessage[0]) state["error_message"] = runtime.errorMessage;
-        else state["error_message"] = nullptr;
+        if (runtime.errorCode[0]) {
+            const String errorCode(runtime.errorCode);
+            state["error_code"] = errorCode;
+        } else {
+            state["error_code"] = nullptr;
+        }
+        if (runtime.errorMessage[0]) {
+            const String errorMessage(runtime.errorMessage);
+            state["error_message"] = errorMessage;
+        } else {
+            state["error_message"] = nullptr;
+        }
         state["value_valid"] = runtime.valueValid;
         if (runtime.valueValid) state["value"] = runtime.value;
         else state["value"] = nullptr;
