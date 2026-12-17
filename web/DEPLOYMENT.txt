@@ -1,18 +1,24 @@
-ESP32-C3 Dashboard frontend
+ESP32-C3 Dashboard frontend — Phase 6 migration
 
-Upload the complete contents of this web/ directory to your static host,
-preserving the js/ and js/modules/ subdirectories.
+Upload the changed files from this web/ directory to the configured static host,
+preserving the js/ and js/modules/ subdirectories. The updated frontend uses
+the existing controller REST endpoints and WebSocket events; no firmware route
+changes are required for the Dashboard migration.
 
-The ESP32 dashboard shell already loads web.js. web.js dynamically imports
-app.js, which imports the remaining ES modules. No firmware or REST API
-changes are required.
+The ESP32 dashboard shell loads web.js. web.js dynamically imports app.js,
+which imports the remaining ES modules. Configure the controller's external CSS
+and JavaScript URLs to point to the updated web.css and web.js files.
 
 IMPORTANT — CORS:
 JavaScript ES modules loaded from a different origin require CORS headers.
 Configure the static host to send:
     Access-Control-Allow-Origin: *
 
-For a stricter policy, replace * with the exact origin serving the dashboard,
-if your hosting setup supports that reliably.
+For a stricter policy, replace * with the exact origin serving the Dashboard.
+After deployment, hard-refresh /dashboard to avoid cached module versions.
+
+The Peripherals page includes a live monitor for peripheral_added,
+peripheral_removed, peripheral_changed and peripheral_value_changed. Use this
+monitor during the Phase 6 browser/hardware acceptance tests in docs/testing.md.
 
 Keep the controller and its unauthenticated API on a trusted network.

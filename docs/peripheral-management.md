@@ -1,6 +1,6 @@
 # Peripheral Management Specification
 
-**Status:** Core implementation is in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API and WebSocket peripheral notifications. PWM execution and frontend migration remain future work.  
+**Status:** Backend implementation and the Phase 6 device-centric Dashboard migration are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications, GPIO assignment editor and live Peripherals view. Browser/hardware acceptance of all four peripheral events remains open. PWM execution and I²C/SPI bus management remain future work.  
 **Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
 **Configuration storage:** ESP32 Preferences API (NVS).
 
@@ -199,7 +199,7 @@ These are bus resources, not just pin modes. The configuration model must repres
 
 ## 9. REST API target
 
-The exact route names may be aligned with existing route conventions during implementation. Proposed contract:
+Implemented REST contract (the legacy GPIO and ADC routes remain available for compatibility):
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -226,7 +226,7 @@ Use structured errors with stable codes, for example:
 - `PERIPHERAL_STOP_FAILED`
 - `NVS_SAVE_FAILED`
 
-Do not break existing routes until frontend migration and compatibility behavior are planned.
+Legacy routes are retained during the Dashboard migration; the generic assignment editor uses the routes listed above.
 
 ## 10. WebSocket target
 
@@ -269,7 +269,7 @@ Potentiometer 1
   Voltage: 1650 mV
 ```
 
-The list must be populated from `/api/peripherals` and updated by WebSocket events. New peripheral types should register their own data renderer without changing the common registry model.
+Implemented: the list is populated from `/api/peripherals` and `initial_state.data.peripherals`, then updated by WebSocket events. The UI includes enable/disable controls and a WebSocket event monitor with counters and recent event details for `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed`. GPIO assignment editing and removal use the existing REST assignment endpoints. New peripheral types should register their own data renderer without changing the common registry model. The current generic API does not yet expose runtime write control for a `DIGITAL_OUTPUT` assignment; the Dashboard therefore reports the configured output without presenting a non-functional HIGH/LOW control. PWM remains unavailable until its executor is implemented.
 
 ## 12. Implementation phases
 

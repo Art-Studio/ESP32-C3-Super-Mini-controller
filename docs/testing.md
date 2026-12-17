@@ -26,14 +26,14 @@
 | GPIO | Current purpose / status |
 |---|---|
 | GPIO0 | External Software Reset / Deep Sleep Wake-up; system-owned while active |
-| GPIO1 | ADC1_CH1 / Potentiometer 1; fixed ADC assignment in current firmware |
+| GPIO1 | ADC1_CH1 / Potentiometer 1; default ADC assignment on clean NVS, dynamically configurable |
 | GPIO2 | ADC1_CH2 / GPIO; strapping warning |
-| GPIO3 | ADC1_CH3 / Potentiometer 2; fixed ADC assignment in current firmware |
+| GPIO3 | ADC1_CH3 / Potentiometer 2; default ADC assignment on clean NVS, dynamically configurable |
 | GPIO8 | Onboard LED test; temporary reservation |
 | GPIO9 | BOOT button; permanently reserved |
 | GPIO10 | General-purpose GPIO |
 
-The authoritative board pin configuration is maintained in `config/Pins.h`. The table above describes the current test firmware, not the future user-configurable assignment list.
+The authoritative board pin configuration is maintained in `config/Pins.h`. The table above describes the default test configuration. ADC assignments can be changed through Peripheral Management.
 
 ## 3. Current Test Modules
 
@@ -90,7 +90,7 @@ Planned external equipment:
 - MicroSD SPI module
 - MicroSD card
 
-## 4. Dynamic Peripheral Management Test Plan (Not Yet Implemented)
+## 4. Dynamic Peripheral Management acceptance test plan
 
 These are acceptance tests for the target architecture. Do not mark them passed until the corresponding firmware is implemented and tested on the board.
 
@@ -155,6 +155,7 @@ These are acceptance tests for the target architecture. Do not mark them passed 
 - [ ] Reject incomplete/conflicting SPI bus mappings.
 - [ ] Verify SPI bus signals and chip-select pins are managed without ownership conflicts.
 
+
 ## 5. Electrical Safety
 
 - ESP32-C3 GPIO operates at 3.3 V logic.
@@ -183,3 +184,39 @@ Observed behavior:
 The reported voltage reached approximately 2960 mV while the raw reading approached 4095. This suggests that the ADC may be saturating before the full potentiometer voltage range is reached.
 
 Voltage accuracy across the complete input range has not been verified. Do not treat the reported millivolt value as a precision measurement outside the ADC's effective measurement range.
+
+## 7. Phase 6 Dashboard migration — browser/hardware acceptance
+
+The updated external Dashboard is designed to exercise the generic peripheral REST and WebSocket contracts together. The implementation is present; do not mark these checks passed until they have been run against the ESP32-C3.
+
+### Deployment
+
+1. Upload the changed files from `web/` to the configured static host, preserving the `js/` and `js/modules/` paths.
+2. Confirm the host sends CORS headers that allow the Dashboard origin to load ES modules.
+3. In the controller settings page, ensure the configured CSS and JavaScript URLs point to the updated `web.css` and `web.js`.
+4. Open `/dashboard`, perform a hard reload and confirm the header reports WebSocket connected.
+
+### Initial state and GPIO assignment view
+
+- [ ] Confirm `initial_state.data.peripherals` populates the Peripherals cards after first connect.
+- [ ] Confirm physical GPIO cards show hardware warnings, reservation/owner state, current assignment and availability.
+- [ ] Create an assignment on an available GPIO and verify the GPIO card updates without a page reload.
+- [ ] Edit the assignment name/type and verify the GPIO and Peripherals views remain synchronized.
+- [ ] Remove an assignment and verify the GPIO becomes available again when no system/legacy owner remains.
+- [ ] Reconnect the browser and verify the initial snapshot restores both views.
+
+### Peripheral WebSocket event monitor
+
+- [ ] Create a new assignment and observe the `peripheral_added` counter and log entry.
+- [ ] Rename the assignment or enable/disable it and observe `peripheral_changed`.
+- [ ] Remove the assignment and observe `peripheral_removed`.
+- [ ] Configure an ADC-capable GPIO, rotate the connected potentiometer and observe `peripheral_value_changed` with raw/millivolt values.
+- [ ] Confirm ADC value notifications are event-driven and do not appear on every 100 ms sample.
+- [ ] Confirm the event monitor retains the latest events and increments the correct per-event counters.
+
+### Compatibility
+
+- [ ] Confirm `gpio_changed` continues to update the GPIO view.
+- [ ] Confirm `reset_changed` continues to update the System view.
+- [ ] Confirm legacy `adc_changed` is still accepted as a fallback while the generic ADC card is updated by `peripheral_value_changed`.
+- [ ] Confirm the Dashboard does not issue periodic GPIO/peripheral polling; REST snapshots are used on startup/reconnect and after assignment mutations, while live state uses WebSocket.

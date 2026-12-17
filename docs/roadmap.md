@@ -90,19 +90,32 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] Document current ADC architecture, API and hardware configuration.
 - [x] Approve Dynamic Peripheral Management target architecture.
 - [x] Specify target configuration, lifecycle, NVS and API contracts.
-- [ ] Implement and verify target contracts.
+- [x] Implement the generic peripheral configuration, lifecycle, REST and WebSocket contracts.
+- [ ] Complete end-to-end hardware verification of the generic peripheral events and assignment lifecycle.
 
-## Phase 6 — Dynamic Peripheral Management foundation
+## Phase 6 — Dynamic Peripheral Management foundation (backend)
 
-- [ ] Introduce explicit GPIO owner identity and owner-checked acquire/release.
-- [ ] Separate hardware warnings, permanent reservations, user assignments and runtime ownership.
-- [ ] Implement `PeripheralConfigStore` using Preferences (NVS).
-- [ ] Add versioned configuration schema and migration/recovery behavior.
-- [ ] Implement `PeripheralRegistry` for runtime device states.
-- [ ] Implement `PeripheralManager` as the only user peripheral lifecycle dispatcher.
-- [ ] Implement transactional apply/change/remove/disable operations and rollback.
-- [ ] Integrate system managers (Reset, Deep Sleep, onboard LED test) with owner-aware resources.
-- [ ] Restore valid enabled assignments at boot without blocking unrelated devices on individual errors.
+- [x] Introduce explicit GPIO owner identity and owner-checked acquire/release.
+- [x] Separate hardware warnings, permanent reservations, user assignments and runtime ownership.
+- [x] Implement `PeripheralConfigStore` using Preferences (NVS).
+- [x] Add versioned configuration schema and migration/recovery behavior.
+- [x] Implement `PeripheralRegistry` for runtime device states.
+- [x] Implement `PeripheralManager` as the only user peripheral lifecycle dispatcher.
+- [x] Implement apply/change/remove/disable operations with rollback handling.
+- [x] Integrate system managers (Reset, Deep Sleep, onboard LED test) with owner-aware resources.
+- [x] Restore enabled assignments at boot and report individual runtime errors.
+
+### Phase 6 Dashboard migration (frontend)
+
+- [x] Replace raw GPIO mode controls with physical-pin availability and assignment management.
+- [x] Add assignment create/update/remove controls using the existing REST API.
+- [x] Add device-centric Peripherals cards populated from REST and WebSocket initial state.
+- [x] Add enable/disable controls for configured peripherals.
+- [x] Consume `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed`.
+- [x] Add a visible event monitor with counters and recent event details.
+- [x] Keep legacy `gpio_changed`, `reset_changed` and `adc_changed` compatibility handling.
+- [ ] Verify all four peripheral events end-to-end in the browser against the ESP32-C3.
+- [ ] Verify Dashboard state recovery after WebSocket reconnect.
 
 ## Phase 7 — ADC migration and generic API
 
@@ -121,8 +134,8 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] Verify independent potentiometer operation on hardware.
 - [x] Verify ADC operation while Wi-Fi is connected.
 - [ ] Verify voltage measurement accuracy across the full input range.
-- [ ] Replace fixed ADC GPIO1/GPIO3 mapping with dynamically registered ADC channels.
-- [ ] Route ADC start/stop/reconfiguration through PeripheralManager.
+- [x] Replace fixed ADC GPIO1/GPIO3 mapping with dynamically registered ADC channels.
+- [x] Route ADC start/stop/reconfiguration through PeripheralManager.
 - [x] Expose ADC devices through PeripheralRegistry.
 - [x] Add generic `/api/peripherals` REST endpoints and lifecycle notifications.
 - [x] Add assignment create/update/delete endpoints.
@@ -130,7 +143,8 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] Include peripheral assignments and runtime snapshots in WebSocket `initial_state`.
 - [x] Preserve legacy ADC API/events alongside the generic peripheral model.
 - [ ] Verify generic peripheral WebSocket events on hardware.
-- [ ] Migrate the Dashboard to consume the generic peripheral model.
+- [x] Migrate the Dashboard to consume the generic peripheral model (Phase 6 frontend subphase).
+- [ ] Verify the complete lifecycle/value event flow through the updated Dashboard on hardware.
 
 ## Phase 8 — PWM
 
@@ -178,8 +192,8 @@ This roadmap reflects the current repository implementation, the hardware verifi
 
 ## Next development priorities
 
-1. Implement owner-aware GPIO resource arbitration without changing current behavior.
-2. Implement versioned NVS configuration and PeripheralRegistry.
-3. Implement PeripheralManager lifecycle and migrate ADC from fixed channels to dynamic assignments.
-4. Add generic REST/WebSocket contracts and migrate the Dashboard to GPIO assignments plus device-centric Peripherals.
-5. Implement PWM, then I²C and SPI.
+1. Complete browser/hardware acceptance of the Phase 6 Dashboard and all peripheral WebSocket events.
+2. Verify ADC voltage accuracy across the effective input range.
+3. Implement and test the PWM executor.
+4. Add I²C and SPI bus-level resource management.
+5. Implement authentication, authorization and external integrations.

@@ -1,4 +1,4 @@
-import { getSystem } from './api.js';
+import { getSystem, getGpio, getPeripherals } from './api.js';
 import { initTabs } from './tabs.js';
 import { connectWebSocket } from './websocket.js';
 
@@ -8,21 +8,19 @@ import {
     updateResetStatus,
     completeRestart
 } from './modules/system.js';
-
-import {
-    renderGpio,
-    updateGpioPin
-} from './modules/gpio.js';
-
+import { renderGpio, updateGpioPin } from './modules/gpio.js';
 import { renderNetwork } from './modules/network.js';
 import { renderPeripherals } from './modules/peripherals.js';
-import {
-    renderAdc,
-    updateAdcChannel
-} from './modules/adc.js';
 import { renderAbout } from './modules/about.js';
 
 const REFRESH_INTERVAL = 5000;
+const MAX_ACTIVITY_ITEMS = 12;
+const PERIPHERAL_EVENTS = new Set([
+    'peripheral_added',
+    'peripheral_removed',
+    'peripheral_changed',
+    'peripheral_value_changed'
+]);
 
 export function initApp() {
     const app = document.getElementById('app');
@@ -66,10 +64,15 @@ export function initApp() {
 
     initTabs(app);
 
-    const panel = name =>
-        app.querySelector(`[data-tab-panel="${name}"]`);
-
-    renderPeripherals(panel('peripherals'));
+    const panel = name => app.querySelector(`[data-tab-panel="${name}"]`);
+    const state = {
+        pins: [],
+        devices: [],
+        activity: [],
+        eventCounts: Object.create(null),
+        pinRevision: 0,
+        deviceRevision: 0
+    };
 
     let loading = false;
     let apiConnected = false;
@@ -77,10 +80,23 @@ export function initApp() {
     let latestReset = null;
     let systemRendered = false;
 
+    function renderGpioPanel() {
+        renderGpio(panel('gpio'), state.pins, refreshAssignments);
+    }
+
+    function renderPeripheralPanel() {
+        renderPeripherals(
+            panel('peripherals'),
+            state.devices,
+            state.activity,
+            state.eventCounts,
+            refreshAssignments
+        );
+    }
+
     function updateConnectionStatus() {
         const indicator = app.querySelector('#connection-indicator');
         const status = app.querySelector('#connection-status');
-
         indicator.classList.toggle('online', apiConnected);
 
         if (!apiConnected) {
@@ -94,23 +110,152 @@ export function initApp() {
             reconnecting: 'WebSocket reconnecting...',
             disconnected: 'WebSocket disconnected'
         };
-
         status.textContent = `Online · ${wsLabels[websocketStatus] || 'WebSocket unavailable'}`;
     }
 
-    async function refresh() {
-        if (loading) return;
-
-        loading = true;
+    async function refreshAssignments() {
+        const pinRevision = state.pinRevision;
+        const deviceRevision = state.deviceRevision;
 
         try {
-            const system = await getSystem();
+            const [gpioData, peripheralData] = await Promise.all([
+                getGpio(),
+                getPeripherals()
+            ]);
 
-            completeRestart();
-
-            if (system.reset) {
-                latestReset = system.reset;
+            if (gpioData.success && Array.isArray(gpioData.pins) &&
+                state.pinRevision === pinRevision) {
+                state.pins = gpioData.pins;
+                state.pinRevision++;
+                renderGpioPanel();
             }
+
+            if (peripheralData.success && Array.isArray(peripheralData.devices) &&
+                state.deviceRevision === deviceRevision) {
+                state.devices = peripheralData.devices;
+                state.deviceRevision++;
+                renderPeripheralPanel();
+            }
+        } catch (error) {
+            console.error('[Dashboard] Assignment snapshot failed:', error);
+        }
+    }
+
+    async function refreshGpioSnapshot() {
+        const revision = ++state.pinRevision;
+        try {
+            const data = await getGpio();
+            if (data.success && Array.isArray(data.pins) &&
+                state.pinRevision === revision) {
+                state.pins = data.pins;
+                state.pinRevision++;
+                renderGpioPanel();
+            }
+        } catch (error) {
+            console.error('[Dashboard] GPIO snapshot failed:', error);
+        }
+    }
+
+    function appendPeripheralActivity(eventName, data) {
+        const assignment = data.assignment || {};
+        const runtime = data.runtime || {};
+        const name = assignment.name || runtime.name || data.id || `GPIO ${data.gpio}`;
+        let detail = `${name} · GPIO${data.gpio}`;
+
+        if (eventName === 'peripheral_value_changed') {
+            if (runtime.adc_valid) {
+                detail += ` · ADC ${runtime.adc_raw} / ${runtime.adc_voltage_mv} mV`;
+            } else if (runtime.value_valid) {
+                detail += ` · ${runtime.value ? 'HIGH' : 'LOW'}`;
+            } else {
+                detail += ' · value unavailable';
+            }
+        } else if (eventName === 'peripheral_changed') {
+            detail += ` · ${assignment.enabled === false ? 'disabled' : 'updated'}`;
+        } else if (eventName === 'peripheral_removed') {
+            detail += ' · removed';
+        } else {
+            detail += ' · added';
+        }
+
+        state.eventCounts[eventName] = (state.eventCounts[eventName] || 0) + 1;
+        state.activity.unshift({
+            event: eventName,
+            detail,
+            time: new Date().toLocaleTimeString()
+        });
+        state.activity = state.activity.slice(0, MAX_ACTIVITY_ITEMS);
+    }
+
+    function applyPeripheralEvent(eventName, data) {
+        if (!data || data.gpio == null) return;
+        appendPeripheralActivity(eventName, data);
+
+        const gpio = Number(data.gpio);
+        const index = state.devices.findIndex(device =>
+            Number(device.gpio ?? device.assignment?.gpio) === gpio
+        );
+
+        if (eventName === 'peripheral_removed') {
+            if (index >= 0) state.devices.splice(index, 1);
+        } else if (index >= 0) {
+            const current = state.devices[index];
+            state.devices[index] = {
+                ...current,
+                ...data,
+                assignment: data.assignment || current.assignment,
+                runtime: data.runtime || current.runtime
+            };
+        } else {
+            state.devices.push(data);
+        }
+
+        state.deviceRevision++;
+        renderPeripheralPanel();
+
+        if (eventName !== 'peripheral_value_changed') {
+            refreshGpioSnapshot();
+        }
+
+        app.querySelector('#last-update').textContent =
+            `Live event: ${eventName} · ${new Date().toLocaleTimeString()}`;
+    }
+
+    function applyLegacyAdcEvent(data) {
+        if (!data || data.gpio == null) return;
+        const device = state.devices.find(item =>
+            Number(item.gpio ?? item.assignment?.gpio) === Number(data.gpio)
+        );
+        if (!device || device.assignment?.type !== 'ADC') return;
+
+        device.runtime = {
+            ...(device.runtime || {}),
+            adc_valid: data.valid === true,
+            adc_raw: data.raw,
+            adc_voltage_mv: data.voltage_mv
+        };
+        state.deviceRevision++;
+        renderPeripheralPanel();
+    }
+
+    function updatePinFromWebSocket(data) {
+        if (!data || data.gpio == null) return;
+        const gpio = Number(data.gpio);
+        const index = state.pins.findIndex(pin => Number(pin.gpio) === gpio);
+        if (index < 0) return;
+        state.pins[index] = { ...state.pins[index], ...data };
+        state.pinRevision++;
+        renderGpioPanel();
+        refreshGpioSnapshot();
+    }
+
+    async function refreshSystem() {
+        if (loading) return;
+        loading = true;
+        try {
+            const system = await getSystem();
+            completeRestart();
+            if (system.reset) latestReset = system.reset;
 
             if (!systemRendered) {
                 renderSystem(panel('system'), system);
@@ -119,25 +264,18 @@ export function initApp() {
                 updateSystemData(panel('system'), system);
             }
 
-            if (latestReset) {
-                updateResetStatus(panel('system'), latestReset);
-            }
-
+            if (latestReset) updateResetStatus(panel('system'), latestReset);
             renderNetwork(panel('network'), system);
             renderAbout(panel('about'), system);
 
             apiConnected = true;
             updateConnectionStatus();
-
             app.querySelector('#last-update').textContent =
-                `Updated: ${new Date().toLocaleTimeString()}`;
-
+                `System updated: ${new Date().toLocaleTimeString()}`;
         } catch (error) {
             apiConnected = false;
             updateConnectionStatus();
-
             console.error('[Dashboard]', error);
-
         } finally {
             loading = false;
         }
@@ -150,74 +288,54 @@ export function initApp() {
         },
 
         onMessage(message) {
+            const data = message.data || {};
             switch (message.event) {
-                case 'initial_state':
+                case 'initial_state': {
                     console.info('[Dashboard] Initial state received');
-
-                    if (Array.isArray(message.data?.gpio?.pins)) {
-                        renderGpio(
-                            panel('gpio'),
-                            message.data.gpio.pins
-                        );
+                    if (Array.isArray(data.gpio?.pins)) {
+                        state.pins = data.gpio.pins;
+                        state.pinRevision++;
+                        renderGpioPanel();
                     }
-
-                    if (Array.isArray(message.data?.adc?.channels)) {
-                        renderAdc(
-                            panel('peripherals'),
-                            message.data.adc.channels
-                        );
+                    if (Array.isArray(data.peripherals)) {
+                        state.devices = data.peripherals;
+                        state.deviceRevision++;
+                        renderPeripheralPanel();
                     }
-
-                    if (message.data?.system?.reset) {
-                        latestReset = message.data.system.reset;
-
-                        updateResetStatus(
-                            panel('system'),
-                            latestReset
-                        );
+                    if (data.system?.reset) {
+                        latestReset = data.system.reset;
+                        updateResetStatus(panel('system'), latestReset);
                     }
-
+                    refreshGpioSnapshot();
                     break;
+                }
 
                 case 'gpio_changed':
-                    updateGpioPin(
-                        panel('gpio'),
-                        message.data
-                    );
-
-                    console.debug(
-                        '[Dashboard] GPIO updated:',
-                        message.data
-                    );
-
+                    updatePinFromWebSocket(data);
                     break;
 
                 case 'adc_changed':
-                    updateAdcChannel(
-                        panel('peripherals'),
-                        message.data
-                    );
+                    // Legacy event retained as a fallback; the device-centric
+                    // UI normally receives peripheral_value_changed instead.
+                    applyLegacyAdcEvent(data);
                     break;
 
                 case 'reset_changed':
-                    latestReset = message.data;
-
-                    updateResetStatus(
-                        panel('system'),
-                        latestReset
-                    );
+                    latestReset = data;
+                    updateResetStatus(panel('system'), latestReset);
                     break;
 
                 default:
-                    console.warn(
-                        '[Dashboard] Unknown WebSocket event:',
-                        message
-                    );
+                    if (PERIPHERAL_EVENTS.has(message.event)) {
+                        applyPeripheralEvent(message.event, data);
+                    } else {
+                        console.warn('[Dashboard] Unknown WebSocket event:', message);
+                    }
             }
         }
     });
 
-    refresh();
-
-    window.setInterval(refresh, REFRESH_INTERVAL);
+    refreshAssignments();
+    refreshSystem();
+    window.setInterval(refreshSystem, REFRESH_INTERVAL);
 }

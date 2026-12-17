@@ -192,7 +192,7 @@ The current firmware includes:
 - `WebSocketManager` subscriptions to GPIO, ADC, Reset and PeripheralManager callbacks.
 - WebSocket `initial_state` data containing `system`, `gpio`, `adc` and `peripherals`, plus peripheral lifecycle/value notifications.
 
-PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management and the Dashboard migration to the generic peripheral model remain future work. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational during this transition.
+PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management remain future work. The Dashboard now consumes the generic GPIO assignment and Peripherals models; its browser/hardware acceptance is tracked separately. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational.
 
 ## 9. Target startup sequence
 
@@ -240,7 +240,7 @@ The Peripherals page must be data-driven from the registry/API. Adding PWM, I²C
 
 HTTP server: port 80. WebSocket server: port 81.
 
-Current REST and WebSocket contracts are documented as implemented in the repository. The generic peripheral REST routes and WebSocket notifications are implemented. The Dashboard still requires migration to the device-centric model, and additional hardware executors (PWM, I²C and SPI) remain future work.
+Current REST and WebSocket contracts are implemented. The Dashboard uses REST for initial snapshots and commands, and WebSocket for live lifecycle/value updates. Additional hardware executors (PWM, I²C and SPI) remain future work.
 
 Implemented WebSocket events include:
 

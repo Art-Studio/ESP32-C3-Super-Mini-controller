@@ -48,9 +48,9 @@ GPIO input polling is performed by `GpioManager.pollChanges()` from the main loo
 
 GPIO1 and GPIO3 are reserved while ADC monitoring is active and cannot be controlled through the ordinary GPIO API.
 
-### Peripheral Management (planned)
+### Dynamic Peripheral Management
 
-The project has an approved target architecture for dynamic peripheral assignment. Instead of permanently binding peripherals to specific GPIOs, users will be able to assign supported functions and device names to available pins.
+Users can assign supported peripheral functions and device names to available GPIO pins. The firmware stores desired assignments in NVS and exposes runtime state through REST and WebSocket.
 
 The target architecture separates responsibilities:
 
@@ -60,9 +60,9 @@ The target architecture separates responsibilities:
 - `PeripheralRegistry` — exposes runtime devices and their current status.
 - Specialized managers (`AdcManager`, `PwmManager`, `I2cManager`, `SpiManager`) — execute hardware-specific operations.
 
-The target Dashboard separates physical pins and their assignments (GPIO) from configured devices and live values (Peripherals). I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
+The Dashboard separates physical pins and their assignments (GPIO) from configured devices and live values (Peripherals). I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
 
-**Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints and peripheral WebSocket notifications are implemented. PWM execution, Dashboard migration and I²C/SPI support remain future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
+**Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints, peripheral WebSocket notifications and the device-centric Dashboard migration are implemented. Browser/hardware acceptance of the migrated Dashboard remains to be completed. PWM execution and I²C/SPI support remain future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
 
 ### External Software Reset (GPIO0)
 
@@ -128,8 +128,13 @@ All API routes use HTTP on port `80`. JSON request bodies must use `Content-Type
 | `GET` | `/api/gpio` | List exposed GPIO pins and metadata |
 | `GET` | `/api/gpio/{pin}` | Get one GPIO state and metadata |
 | `PUT` | `/api/gpio/{pin}/mode` | Configure GPIO mode |
-| `PUT` | `/api/gpio/{pin}/value` | Set output to `HIGH` or `LOW` |
-| `GET` | `/api/adc` | Read latest ADC measurements |
+| `PUT` | `/api/gpio/{pin}/value` | Set output to `HIGH` or `LOW` (legacy GPIO API) |
+| `PUT` | `/api/gpio/{pin}/assignment` | Create or replace a peripheral assignment |
+| `DELETE` | `/api/gpio/{pin}/assignment` | Remove a peripheral assignment |
+| `GET` | `/api/peripherals` | List configured peripherals and runtime state |
+| `GET` | `/api/peripherals/{id}` | Read one peripheral (`id` format: `gpio-N`) |
+| `PUT` | `/api/peripherals/{id}/enabled` | Enable or disable a configured peripheral |
+| `GET` | `/api/adc` | Read latest ADC measurements (legacy compatibility) |
 | `GET` | `/api/system/reset` | Get External Software Reset state |
 | `PUT` | `/api/system/reset` | Enable or disable External Software Reset |
 | `GET` | `/api/system/wifi-sleep` | Get Wi-Fi Modem Sleep state |
@@ -271,7 +276,7 @@ WebSocket is used for state synchronization and notifications; commands and requ
 
 Open `/` for settings and `/dashboard` for the dashboard shell. The ESP32 serves the shell but loads CSS and JavaScript from configured external URLs.
 
-The frontend uses native JavaScript ES Modules without a build system. The Dashboard currently uses REST for system data and commands, and WebSocket for GPIO and Reset updates. ADC backend support is implemented; Dashboard ADC presentation is a separate frontend task.
+The frontend uses native JavaScript ES Modules without a build system. REST provides initial snapshots and configuration commands. WebSocket provides live GPIO, Reset and peripheral lifecycle/value updates. The GPIO page manages physical pin assignments; the Peripherals page displays configured devices and live values, including an event monitor for all four peripheral notifications. Runtime write control for generic digital-output assignments is not yet exposed by the API. Upload updated files from `web/` to the configured static host, preserving the directory structure.
 
 ## Setup and development
 
@@ -289,7 +294,7 @@ The project uses 3.3 V logic. Never apply 5 V directly to ESP32-C3 GPIO or ADC p
 ## Documentation
 
 - `docs/architecture.md` — firmware layers, REST contract, WebSocket protocol, managers and data flow.
-- `docs/peripheral-management.md` — approved target architecture and specification for dynamic peripheral assignments (planned, not implemented).
+- `docs/peripheral-management.md` — implemented peripheral configuration/API/WebSocket model, Dashboard behavior and remaining hardware acceptance.
 - `docs/hardware.md` — board pinout, GPIO/ADC assignments, wiring and electrical safety.
 - `docs/roadmap.md` — implementation and verification status.
 - `docs/testing.md` — hardware test bench and recorded test status.
@@ -301,25 +306,25 @@ Implemented:
 - Wi-Fi connection, automatic reconnection and configurable Modem Sleep.
 - HTTP server, REST API and embedded settings page.
 - Dashboard shell and external frontend integration.
-- WebSocket server, heartbeat, initial state and live GPIO/Reset/ADC notifications.
+- WebSocket server, heartbeat, initial state and live GPIO/Reset/ADC/peripheral notifications.
 - GPIO modes, digital read/write, callbacks and periodic input polling.
 - Central GPIO hardware metadata and GPIO9 protection.
 - GPIO0 External Software Reset with NVS persistence and runtime reservation.
 - GPIO8 onboard LED test with temporary pin reservation.
 - Deep Sleep timer and GPIO0 active-LOW wake-up.
-- ADC monitoring on GPIO1 and GPIO3, pin reservation, REST endpoint and WebSocket integration.
+- Dynamic peripheral assignments with NVS persistence, owner-aware GPIO lifecycle and generic REST endpoints.
+- Device-centric GPIO and Peripherals Dashboard views with WebSocket-driven lifecycle/value updates and an event monitor.
+- ADC monitoring through dynamically registered channels, REST endpoint and WebSocket integration.
 - Independent potentiometer operation and ADC operation while Wi-Fi is connected, verified on hardware.
 
 Planned / not yet implemented:
 
-- Dynamic Peripheral Management and user-defined GPIO assignments.
-- Owner-aware GPIO resource management and transactional assignment lifecycle.
-- Peripheral configuration persistence and runtime registry.
-- PWM, I2C and SPI peripheral managers and bus-level resource management.
-- GPIO and Peripherals Dashboard views for dynamic assignments.
+- PWM executor and hardware verification.
+- I²C and SPI bus-level resource management and device integration.
 
 Still requiring additional verification or implementation:
 
+- Browser/hardware acceptance of all four peripheral WebSocket events through the updated Dashboard.
 - ADC voltage accuracy across the full input range.
 - Electrical verification of GPIO input and pull-up/pull-down behavior with external circuits.
 - Authentication and authorization.
