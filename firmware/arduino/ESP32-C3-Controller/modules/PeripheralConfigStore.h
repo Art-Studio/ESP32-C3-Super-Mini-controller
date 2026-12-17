@@ -36,7 +36,7 @@ public:
     bool isInitialized() const { return initialized; }
 
     // Distinguishes a first boot from a deliberately stored empty config.
-    bool hasStoredConfiguration() const {
+    bool hasStoredConfiguration() {
         return initialized && preferences.isKey(PERIPHERAL_CONFIG_DATA_KEY);
     }
 
