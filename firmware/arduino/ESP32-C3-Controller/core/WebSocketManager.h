@@ -14,6 +14,7 @@
 #include "../modules/GpioManager.h"
 #include "../modules/AdcManager.h"
 #include "../modules/ExternalResetManager.h"
+#include "../modules/PeripheralManager.h"
 
 class ControllerWebSocket {
 public:
@@ -21,7 +22,8 @@ public:
         const ControllerWiFiManager& wifi,
         ControllerGpioManager& gpio,
         ControllerAdcManager& adc,
-        ControllerExternalReset& reset
+        ControllerExternalReset& reset,
+        ControllerPeripheralManager& peripherals
     ){
         if (started) return;
 
@@ -29,6 +31,12 @@ public:
         gpioManager = &gpio;
         adcManager = &adc;
         externalReset = &reset;
+        peripheralManager = &peripherals;
+
+        peripheralManager->setChangeCallback(
+            &ControllerWebSocket::handlePeripheralChange,
+            this
+        );
 
         gpioManager->setChangeCallback(
             &ControllerWebSocket::handleGpioChange,
@@ -85,6 +93,7 @@ private:
     ControllerGpioManager* gpioManager = nullptr;
     ControllerAdcManager* adcManager = nullptr;
     ControllerExternalReset* externalReset = nullptr;
+    ControllerPeripheralManager* peripheralManager = nullptr;
 
     bool started = false;
 
@@ -286,11 +295,89 @@ private:
         webSocket.broadcastTXT(json);
     }
 
+
+    static void handlePeripheralChange(
+        void* context,
+        PeripheralEventType event,
+        const PeripheralAssignment& assignment,
+        const PeripheralRuntimeState& runtime
+    ) {
+        auto* instance = static_cast<ControllerWebSocket*>(context);
+        if (instance) instance->sendPeripheralChanged(event, assignment, runtime);
+    }
+
+    static const char* peripheralEventToString(PeripheralEventType event) {
+        switch (event) {
+            case PeripheralEventType::ADDED: return "peripheral_added";
+            case PeripheralEventType::REMOVED: return "peripheral_removed";
+            case PeripheralEventType::CHANGED: return "peripheral_changed";
+            case PeripheralEventType::VALUE_CHANGED: return "peripheral_value_changed";
+            default: return "peripheral_changed";
+        }
+    }
+
+    static void appendPeripheral(
+        JsonObject target,
+        const PeripheralAssignment& assignment,
+        const PeripheralRuntimeState& runtime
+    ) {
+        target["id"] = runtime.id;
+        target["gpio"] = assignment.gpio;
+
+        JsonObject config = target["assignment"].to<JsonObject>();
+        config["gpio"] = assignment.gpio;
+        config["type"] = peripheralTypeToString(assignment.type);
+        config["name"] = assignment.name;
+        config["enabled"] = assignment.enabled;
+        JsonDocument settingsDocument;
+        const DeserializationError settingsError =
+            deserializeJson(settingsDocument, assignment.settingsJson);
+        if (!settingsError && settingsDocument.is<JsonObject>()) {
+            config["settings"] = settingsDocument.as<JsonObject>();
+        } else {
+            config["settings"].to<JsonObject>();
+        }
+
+        JsonObject state = target["runtime"].to<JsonObject>();
+        state["status"] = peripheralLifecycleToString(runtime.status);
+        if (runtime.errorCode[0]) state["error_code"] = runtime.errorCode;
+        else state["error_code"] = nullptr;
+        if (runtime.errorMessage[0]) state["error_message"] = runtime.errorMessage;
+        else state["error_message"] = nullptr;
+        state["value_valid"] = runtime.valueValid;
+        if (runtime.valueValid) state["value"] = runtime.value;
+        else state["value"] = nullptr;
+        state["adc_valid"] = runtime.adcDataValid;
+        if (runtime.adcDataValid) {
+            state["adc_raw"] = runtime.adcRaw;
+            state["adc_voltage_mv"] = runtime.adcVoltageMv;
+        } else {
+            state["adc_raw"] = nullptr;
+            state["adc_voltage_mv"] = nullptr;
+        }
+    }
+
+    void sendPeripheralChanged(
+        PeripheralEventType event,
+        const PeripheralAssignment& assignment,
+        const PeripheralRuntimeState& runtime
+    ) {
+        if (!started) return;
+        JsonDocument doc;
+        doc["event"] = peripheralEventToString(event);
+        JsonObject data = doc["data"].to<JsonObject>();
+        appendPeripheral(data, assignment, runtime);
+        String json;
+        serializeJson(doc, json);
+        webSocket.broadcastTXT(json);
+    }
+
     void sendInitialState(uint8_t clientNum) {
         if (!wifiManager ||
             !gpioManager ||
             !adcManager ||
-            !externalReset) return;
+            !externalReset ||
+            !peripheralManager) return;
 
         JsonDocument doc;
 
@@ -394,6 +481,24 @@ private:
                 channel,
                 state
             );
+        }
+
+        JsonArray peripherals = data["peripherals"].to<JsonArray>();
+        const PeripheralConfig& assignments = peripheralManager->getDesiredConfig();
+        for (size_t i = 0; i < assignments.count; ++i) {
+            const PeripheralAssignment& assignment = assignments.assignments[i];
+            PeripheralRuntimeState runtime;
+            if (!peripheralManager->getDeviceState(assignment.gpio, runtime)) {
+                memset(&runtime, 0, sizeof(runtime));
+                snprintf(runtime.id, sizeof(runtime.id), "gpio-%u",
+                         static_cast<unsigned int>(assignment.gpio));
+                runtime.gpio = assignment.gpio;
+                runtime.type = assignment.type;
+                runtime.status = PeripheralLifecycle::STOPPED;
+                strncpy(runtime.name, assignment.name, sizeof(runtime.name) - 1);
+            }
+            JsonObject peripheral = peripherals.add<JsonObject>();
+            appendPeripheral(peripheral, assignment, runtime);
         }
 
         String json;

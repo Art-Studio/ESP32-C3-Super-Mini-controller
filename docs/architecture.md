@@ -180,21 +180,19 @@ If startup fails, restore the previous runtime configuration when possible. If r
 
 Removing an assignment stops the device, releases resources and removes the user configuration. Disabling a device stops it but retains its desired configuration.
 
-## 8. Current implementation status (baseline)
+## 8. Current implementation status
 
-The following describes the code currently in the repository and must not be mistaken for the target design:
+The current firmware includes:
 
-- `ControllerGpioManager` manages digital GPIO state, polling, callbacks and a boolean runtime reservation array.
-- `ControllerAdcManager` statically assigns GPIO1 / ADC1_CH1 to Potentiometer 1 and GPIO3 / ADC1_CH3 to Potentiometer 2.
-- ADC reserves both pins through `ControllerGpioManager::reservePin()`, samples at 100 ms intervals, averages 16 samples and reports raw and millivolt readings.
-- `ControllerExternalReset` reserves GPIO0 while enabled and persists its enabled state in the `external-reset` Preferences namespace.
-- `ControllerDeepSleep` uses GPIO0 for LOW-level wake-up and reserves it during sleep preparation.
-- The onboard LED test temporarily reserves GPIO8.
-- `WebServerManager` directly receives GPIO and ADC manager references. `WebSocketManager` subscribes separately to GPIO, ADC and Reset callbacks.
-- Existing REST routes include `/api/gpio`, `/api/gpio/{pin}`, `/api/gpio/{pin}/mode`, `/api/gpio/{pin}/value` and `/api/adc`.
-- Existing WebSocket events include `initial_state`, `gpio_changed`, `reset_changed` and `adc_changed`.
+- `ControllerGpioManager` with owner-aware GPIO acquisition/release and owner identity checks.
+- `ControllerPeripheralConfigStore` with versioned Preferences (NVS) persistence.
+- `ControllerPeripheralRegistry` and `ControllerPeripheralManager` for desired assignments, runtime lifecycle and rollback-aware configuration operations.
+- Dynamic ADC channel registration through `PeripheralManager`; the legacy default assignments on GPIO1 and GPIO3 are seeded only on a clean NVS.
+- Generic REST routes for GPIO assignment and peripheral registry operations, while preserving legacy GPIO and ADC routes.
+- `WebSocketManager` subscriptions to GPIO, ADC, Reset and PeripheralManager callbacks.
+- WebSocket `initial_state` data containing `system`, `gpio`, `adc` and `peripherals`, plus peripheral lifecycle/value notifications.
 
-These current interfaces will be migrated in stages. Existing tested Reset, Deep Sleep, GPIO and ADC behavior must remain operational during the transition.
+PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management and the Dashboard migration to the generic peripheral model remain future work. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational during this transition.
 
 ## 9. Target startup sequence
 
@@ -242,14 +240,9 @@ The Peripherals page must be data-driven from the registry/API. Adding PWM, I²C
 
 HTTP server: port 80. WebSocket server: port 81.
 
-Current REST and WebSocket contracts are documented as implemented in the repository. The following are target additions and are not yet implemented:
+Current REST and WebSocket contracts are documented as implemented in the repository. The generic peripheral REST routes and WebSocket notifications are implemented. The Dashboard still requires migration to the device-centric model, and additional hardware executors (PWM, I²C and SPI) remain future work.
 
-- Read complete GPIO assignment configuration.
-- Create/update/delete a GPIO assignment through `PeripheralManager`.
-- Read the peripheral registry.
-- Publish peripheral lifecycle and value changes.
-
-Target WebSocket event names (subject to final API implementation):
+Implemented WebSocket events include:
 
 - `peripheral_added`
 - `peripheral_removed`

@@ -2,6 +2,7 @@
 #define ESP32_C3_CONTROLLER_PERIPHERAL_MANAGER_H
 
 #include <Arduino.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../config/Pins.h"
@@ -11,8 +12,22 @@
 #include "PeripheralConfigStore.h"
 #include "PeripheralRegistry.h"
 
+enum class PeripheralEventType : uint8_t { ADDED, REMOVED, CHANGED, VALUE_CHANGED };
+
+typedef void (*PeripheralChangeCallback)(
+    void* context,
+    PeripheralEventType event,
+    const PeripheralAssignment& assignment,
+    const PeripheralRuntimeState& runtime
+);
+
 class ControllerPeripheralManager {
 public:
+    void setChangeCallback(PeripheralChangeCallback callback, void* context) {
+        changeCallback = callback;
+        changeCallbackContext = context;
+    }
+
     bool begin(ControllerGpioManager& gpio,
                ControllerAdcManager& adc,
                ControllerPeripheralConfigStore& store) {
@@ -101,6 +116,27 @@ public:
             if (assignment.enabled) startAssignment(assignment);
             else setStoppedState(assignment);
         }
+
+        // Publish only the final, persisted configuration (never intermediate
+        // STOPPING/STARTING states) to notification consumers.
+        for (size_t i = 0; i < previousConfig.count; ++i) {
+            const PeripheralAssignment& previous = previousConfig.assignments[i];
+            if (candidate.findByGpio(previous.gpio) < 0) {
+                PeripheralRuntimeState runtime;
+                fillState(previous, runtime);
+                runtime.status = PeripheralLifecycle::STOPPED;
+                notify(PeripheralEventType::REMOVED, previous, runtime);
+            }
+        }
+        for (size_t i = 0; i < candidate.count; ++i) {
+            const PeripheralAssignment& current = candidate.assignments[i];
+            const int previousIndex = previousConfig.findByGpio(current.gpio);
+            if (previousIndex < 0) {
+                notifyCurrent(PeripheralEventType::ADDED, current);
+            } else if (assignmentChanged(previousConfig.assignments[previousIndex], current)) {
+                notifyCurrent(PeripheralEventType::CHANGED, current);
+            }
+        }
         return true;
     }
 
@@ -136,6 +172,8 @@ public:
             return false;
         }
         desiredConfig = candidate;
+        notifyCurrent(hadPrevious ? PeripheralEventType::CHANGED : PeripheralEventType::ADDED,
+                      assignment);
         return true;
     }
 
@@ -159,6 +197,10 @@ public:
         }
         desiredConfig = candidate;
         registry.remove(gpio);
+        PeripheralRuntimeState removedRuntime;
+        fillState(previous, removedRuntime);
+        removedRuntime.status = PeripheralLifecycle::STOPPED;
+        notify(PeripheralEventType::REMOVED, previous, removedRuntime);
         return true;
     }
 
@@ -187,6 +229,7 @@ public:
             return false;
         }
         desiredConfig = candidate;
+        notifyCurrent(PeripheralEventType::CHANGED, updated);
         return true;
     }
 
@@ -208,6 +251,8 @@ private:
     ControllerPeripheralRegistry registry;
     PeripheralConfig desiredConfig;
     bool initialized = false;
+    PeripheralChangeCallback changeCallback = nullptr;
+    void* changeCallbackContext = nullptr;
 
     bool ready() const {
         return initialized && gpioManager && adcManager && configStore &&
@@ -231,10 +276,43 @@ private:
             runtime.type != PeripheralType::ADC ||
             runtime.status != PeripheralLifecycle::RUNNING)
             return;
+        const bool wasValid = runtime.adcDataValid;
+        const uint16_t previousRaw = runtime.adcRaw;
+        const bool valueChanged = (wasValid != adcState.valid) ||
+            (adcState.valid && (!wasValid ||
+             abs(static_cast<int>(adcState.raw) - static_cast<int>(previousRaw)) >=
+                 ADC_CHANGE_THRESHOLD_RAW));
+
         runtime.adcRaw = adcState.raw;
         runtime.adcVoltageMv = adcState.voltageMv;
         runtime.adcDataValid = adcState.valid;
         self->registry.upsert(runtime);
+        if (valueChanged) {
+            const int assignmentIndex = self->desiredConfig.findByGpio(adcState.gpio);
+            if (assignmentIndex >= 0) {
+                self->notify(PeripheralEventType::VALUE_CHANGED,
+                    self->desiredConfig.assignments[assignmentIndex], runtime);
+            }
+        }
+    }
+
+    static bool assignmentChanged(const PeripheralAssignment& a,
+                                  const PeripheralAssignment& b) {
+        return a.gpio != b.gpio || a.type != b.type || a.enabled != b.enabled ||
+            strcmp(a.name, b.name) != 0 || strcmp(a.settingsJson, b.settingsJson) != 0;
+    }
+
+    void notify(PeripheralEventType event,
+                const PeripheralAssignment& assignment,
+                const PeripheralRuntimeState& runtime) {
+        if (changeCallback) changeCallback(changeCallbackContext, event, assignment, runtime);
+    }
+
+    void notifyCurrent(PeripheralEventType event,
+                       const PeripheralAssignment& assignment) {
+        PeripheralRuntimeState runtime;
+        if (!registry.getByGpio(assignment.gpio, runtime)) fillState(assignment, runtime);
+        notify(event, assignment, runtime);
     }
 
     bool seedDefaultAdcAssignments() {

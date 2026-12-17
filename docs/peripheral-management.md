@@ -1,6 +1,6 @@
 # Peripheral Management Specification
 
-**Status:** Architecture approved; implementation not started.  
+**Status:** Core implementation is in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API and WebSocket peripheral notifications. PWM execution and frontend migration remain future work.  
 **Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
 **Configuration storage:** ESP32 Preferences API (NVS).
 
@@ -242,9 +242,11 @@ Proposed events:
 | `peripheral_value_changed` | Live device data changed |
 | `gpio_changed` | GPIO availability, ownership or metadata changed |
 
-`initial_state` should eventually contain `gpio` assignment/availability information and a `peripherals` collection. During migration, existing `adc` data and `adc_changed` may be retained until all clients consume the generic peripheral model.
+Implemented in Phase 5.2: `initial_state.data` contains a `peripherals` collection in addition to the legacy `gpio` and `adc` data. Each entry contains the stable `id`, `gpio`, desired `assignment` and current `runtime` snapshot. Assignment settings are exposed as a JSON object, matching the REST assignment model.
 
-WebSocket is notification-only. Configuration commands remain REST operations.
+The manager publishes `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed` only after successful configuration persistence. ADC value notifications are thresholded at 8 raw counts (and also report validity transitions); the internal runtime snapshot is still refreshed on every ADC sample. The existing `adc_changed` event and `initial_state.data.adc` remain unchanged for compatibility.
+
+WebSocket is notification-only. Configuration commands remain REST operations. PWM currently reports an executor-unavailable runtime error; it does not produce live PWM values.
 
 ## 11. Dashboard behavior
 

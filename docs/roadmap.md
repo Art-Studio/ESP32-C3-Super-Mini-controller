@@ -123,10 +123,14 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [ ] Verify voltage measurement accuracy across the full input range.
 - [ ] Replace fixed ADC GPIO1/GPIO3 mapping with dynamically registered ADC channels.
 - [ ] Route ADC start/stop/reconfiguration through PeripheralManager.
-- [ ] Expose ADC devices through PeripheralRegistry.
-- [ ] Add generic `/api/peripherals` endpoint and lifecycle events.
-- [ ] Add assignment create/update/delete endpoints.
-- [ ] Preserve legacy ADC API/events during frontend migration, then define deprecation policy.
+- [x] Expose ADC devices through PeripheralRegistry.
+- [x] Add generic `/api/peripherals` REST endpoints and lifecycle notifications.
+- [x] Add assignment create/update/delete endpoints.
+- [x] Add WebSocket `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed` events.
+- [x] Include peripheral assignments and runtime snapshots in WebSocket `initial_state`.
+- [x] Preserve legacy ADC API/events alongside the generic peripheral model.
+- [ ] Verify generic peripheral WebSocket events on hardware.
+- [ ] Migrate the Dashboard to consume the generic peripheral model.
 
 ## Phase 8 — PWM
 

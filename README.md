@@ -62,7 +62,7 @@ The target architecture separates responsibilities:
 
 The target Dashboard separates physical pins and their assignments (GPIO) from configured devices and live values (Peripherals). I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
 
-**Status:** architecture approved; implementation has not started. The current fixed ADC assignments (GPIO1 and GPIO3), REST endpoints and WebSocket events described below remain the implemented baseline until migration is completed. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the full specification.
+**Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints and peripheral WebSocket notifications are implemented. PWM execution, Dashboard migration and I²C/SPI support remain future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
 
 ### External Software Reset (GPIO0)
 
@@ -252,12 +252,18 @@ All messages use an `event` / `data` envelope.
 
 ### Events
 
-- `initial_state` — sent to a client after connection. Its `data` contains `system`, `gpio` and `adc`.
+- `initial_state` — sent to a client after connection. Its `data` contains `system`, `gpio`, `adc` and `peripherals`.
 - `gpio_changed` — broadcast when a GPIO mode or value changes.
 - `reset_changed` — broadcast when External Software Reset is enabled or disabled.
 - `adc_changed` — broadcast when a channel's raw reading changes by at least 8 ADC counts from its last notified value.
+- `peripheral_added` — broadcast after a new peripheral assignment is successfully persisted.
+- `peripheral_removed` — broadcast after a peripheral assignment is successfully removed.
+- `peripheral_changed` — broadcast after an existing assignment or its enabled state changes.
+- `peripheral_value_changed` — broadcast when ADC telemetry becomes valid/invalid or changes by at least 8 raw counts.
 
 `data.adc` in `initial_state` contains `count` and `channels`. Each channel contains `gpio`, `channel`, `name`, `raw`, `voltage_mv` and `valid`. The same channel fields are sent in `adc_changed`.
+
+Each entry in `data.peripherals` and each peripheral event's `data` contains `id`, `gpio`, `assignment` and `runtime`. `assignment` contains `gpio`, `type`, `name`, `enabled` and `settings` (the settings object). `runtime` contains lifecycle `status`, nullable error fields, generic value fields and ADC telemetry fields. The legacy `adc` collection and `adc_changed` event remain available for compatibility.
 
 WebSocket is used for state synchronization and notifications; commands and requested data use REST.
 

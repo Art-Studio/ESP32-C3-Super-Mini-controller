@@ -135,8 +135,13 @@ These are acceptance tests for the target architecture. Do not mark them passed 
 - [ ] Read GPIO assignment and availability through REST.
 - [ ] Create, update and delete assignments through REST.
 - [ ] Read the generic peripheral registry through REST.
-- [ ] Receive `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed`.
-- [ ] Receive a complete `initial_state` after WebSocket reconnect.
+- [ ] Receive `peripheral_added` after a successful assignment create.
+- [ ] Receive `peripheral_changed` after an assignment update and enable/disable.
+- [ ] Receive `peripheral_removed` after a successful assignment removal.
+- [ ] Receive `peripheral_value_changed` on the first valid ADC sample, validity transition and threshold-crossing change; confirm it does not fire on every sample.
+- [ ] Confirm failed persistence/start operations do not publish successful lifecycle events.
+- [ ] Confirm `initial_state.data.peripherals` contains all configured assignments and runtime snapshots after connect/reconnect.
+- [ ] Confirm legacy `adc_changed`, `gpio_changed` and `reset_changed` payloads remain unchanged.
 - [ ] Verify the GPIO page lists physical pins and assignments.
 - [ ] Verify the Peripherals page lists devices rather than raw GPIO rows.
 - [ ] Verify live ADC values update without periodic REST polling.
