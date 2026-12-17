@@ -143,7 +143,7 @@ At boot, load and validate the desired configuration, initialize system resource
 
 Use the ESP32 Preferences API. Proposed namespace:
 
-`peripheral-config`
+`devices-cfg`
 
 Proposed keys:
 
