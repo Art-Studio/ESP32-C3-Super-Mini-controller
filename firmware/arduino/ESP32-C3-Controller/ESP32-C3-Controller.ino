@@ -11,6 +11,8 @@
 #include "modules/DeepSleepManager.h"
 #include "modules/PeripheralConfig.h"
 #include "modules/PeripheralConfigStore.h"
+#include "modules/PeripheralRegistry.h"
+#include "modules/PeripheralManager.h"
 
 #include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
@@ -29,6 +31,7 @@ ControllerDeepSleep deepSleep;
 
 ControllerPeripheralConfigStore peripheralConfigStore;
 PeripheralConfig peripheralConfig;
+ControllerPeripheralManager peripheralManager;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -148,47 +151,13 @@ void setup() {
     externalReset.begin(gpioManager);
     deepSleep.begin(gpioManager);
 
-    // Phase 2: initialize persistent desired peripheral configuration.
-    // Loading is intentionally separate from runtime activation; the
-    // PeripheralManager will restore assignments in the dispatcher phase.
+    // Phase 3: restore peripherals after all system GPIO owners initialized.
     if (peripheralConfigStore.begin()) {
-        const PeripheralConfigLoadResult result =
-            peripheralConfigStore.load(peripheralConfig);
-
-        switch (result) {
-            case PeripheralConfigLoadResult::OK:
-                Serial.printf(
-                    "[PeripheralConfig] Loaded %u assignment(s).\n",
-                    static_cast<unsigned int>(peripheralConfig.count)
-                );
-                break;
-
-            case PeripheralConfigLoadResult::EMPTY:
-                Serial.println("[PeripheralConfig] No saved assignments.");
-                break;
-
-            case PeripheralConfigLoadResult::INVALID_VERSION:
-                Serial.println("[PeripheralConfig] Unsupported or missing schema version.");
-                break;
-
-            case PeripheralConfigLoadResult::INVALID_JSON:
-                Serial.println("[PeripheralConfig] Saved JSON is invalid.");
-                break;
-
-            case PeripheralConfigLoadResult::INVALID_STRUCTURE:
-                Serial.println("[PeripheralConfig] Saved configuration structure is invalid.");
-                break;
-
-            case PeripheralConfigLoadResult::INVALID_ASSIGNMENT:
-                Serial.println("[PeripheralConfig] Saved assignment validation failed.");
-                break;
-
-            default:
-                Serial.println("[PeripheralConfig] Load failed.");
-                break;
+        if (!peripheralManager.begin(gpioManager, peripheralConfigStore)) {
+            Serial.println("[PeripheralManager] Initialization completed with configuration errors.");
         }
     } else {
-        Serial.println("[PeripheralConfig] Store unavailable.");
+        Serial.println("[PeripheralConfig] Store unavailable; peripherals were not restored.");
     }
 
     webSettings.begin();
@@ -226,6 +195,7 @@ void loop() {
     webSocket.loop();
     gpioManager.pollChanges();
     adcManager.loop();
+    peripheralManager.loop();
     onboardLed.loop();
     externalReset.loop();
 
