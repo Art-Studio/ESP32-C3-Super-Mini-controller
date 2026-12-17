@@ -13,10 +13,8 @@
 
 class ControllerExternalReset {
 public:
-
     bool begin(ControllerGpioManager& gpio) {
         if (initialized) return true;
-
         gpioManager = &gpio;
 
         if (!preferences.begin(EXTERNAL_RESET_NAMESPACE, false)) {
@@ -24,21 +22,17 @@ public:
             return false;
         }
 
-        // Enabled by default.
         enabled = preferences.getBool("enabled", true);
-
         if (!applyState(enabled)) {
             Serial.println("[Reset] Initialization failed.");
             return false;
         }
 
         initialized = true;
-
         Serial.printf(
             "[Reset] External Software Reset: %s\n",
             enabled ? "Enabled" : "Disabled"
         );
-
         return true;
     }
 
@@ -46,7 +40,6 @@ public:
         if (!initialized || !enabled) return;
 
         const unsigned long now = millis();
-
         const bool rawState = digitalRead(EXTERNAL_RESET_GPIO);
 
         if (rawState != lastRawState) {
@@ -54,17 +47,12 @@ public:
             lastDebounceTime = now;
         }
 
-        if (now - lastDebounceTime < EXTERNAL_RESET_DEBOUNCE_MS) {
-            return;
-        }
+        if (now - lastDebounceTime < EXTERNAL_RESET_DEBOUNCE_MS) return;
 
         if (stableState != lastRawState) {
             stableState = lastRawState;
-
-            // Active LOW.
             if (stableState == LOW) {
                 Serial.println("[Reset] External reset requested.");
-
                 delay(20);
                 ESP.restart();
             }
@@ -72,13 +60,8 @@ public:
     }
 
     bool setEnabled(bool value) {
-        if (!initialized || enabled == value) {
-            return initialized;
-        }
-
-        if (!applyState(value)) {
-            return false;
-        }
+        if (!initialized || enabled == value) return initialized;
+        if (!applyState(value)) return false;
 
         if (!preferences.putBool("enabled", value)) {
             applyState(enabled);
@@ -86,7 +69,6 @@ public:
         }
 
         enabled = value;
-
         if (changeCallback) {
             changeCallback(callbackContext, enabled, EXTERNAL_RESET_GPIO);
         }
@@ -95,17 +77,11 @@ public:
             "[Reset] External Software Reset: %s\n",
             enabled ? "Enabled" : "Disabled"
         );
-
         return true;
     }
 
-    bool isEnabled() const {
-        return enabled;
-    }
-
-    uint8_t getGpio() const {
-        return EXTERNAL_RESET_GPIO;
-    }
+    bool isEnabled() const { return enabled; }
+    uint8_t getGpio() const { return EXTERNAL_RESET_GPIO; }
 
     using ChangeCallback = void (*)(void*, bool, uint8_t);
 
@@ -115,38 +91,51 @@ public:
     }
 
 private:
-
     ControllerGpioManager* gpioManager = nullptr;
     ChangeCallback changeCallback = nullptr;
     void* callbackContext = nullptr;
-
     Preferences preferences;
-
     bool initialized = false;
     bool enabled = true;
-
     bool lastRawState = HIGH;
     bool stableState = HIGH;
-
     unsigned long lastDebounceTime = 0;
 
     bool applyState(bool value) {
-        if (!gpioManager) return false;
+        if (gpioManager == nullptr) return false;
 
         if (value) {
-            if (!gpioManager->reservePin(EXTERNAL_RESET_GPIO)) {
+            const GpioOwner currentOwner =
+                gpioManager->getPinOwner(EXTERNAL_RESET_GPIO);
+
+            // Idempotent when this manager already owns the pin. Never
+            // silently take GPIO0 from another system/peripheral owner.
+            if (currentOwner == GpioOwner::NONE) {
+                if (!gpioManager->acquirePin(
+                    EXTERNAL_RESET_GPIO,
+                    GpioOwner::EXTERNAL_RESET
+                )) {
+                    return false;
+                }
+            } else if (currentOwner != GpioOwner::EXTERNAL_RESET) {
                 return false;
             }
 
             pinMode(EXTERNAL_RESET_GPIO, INPUT_PULLUP);
-
             lastRawState = digitalRead(EXTERNAL_RESET_GPIO);
             stableState = lastRawState;
             lastDebounceTime = millis();
-
         } else {
-            if (gpioManager->isRuntimeReserved(EXTERNAL_RESET_GPIO)) {
-                gpioManager->releasePin(EXTERNAL_RESET_GPIO);
+            if (gpioManager->isOwnedBy(
+                EXTERNAL_RESET_GPIO,
+                GpioOwner::EXTERNAL_RESET
+            )) {
+                if (!gpioManager->releasePin(
+                    EXTERNAL_RESET_GPIO,
+                    GpioOwner::EXTERNAL_RESET
+                )) {
+                    return false;
+                }
             }
         }
 
