@@ -152,7 +152,6 @@ private:
                     clientNum
                 );
 
-                webSocket.sendTXT(clientNum, "{\"event\":\"ws_test\"}");
                 sendInitialState(clientNum);
                 break;
 
@@ -399,14 +398,6 @@ private:
 
         String json;
         serializeJson(doc, json);
-
-        Serial.printf(
-            "[WS] Initial state length: %u bytes\n",
-            static_cast<unsigned int>(json.length())
-        );
-
-        Serial.println("[WS] Initial state payload:");
-        Serial.println(json);
 
         webSocket.sendTXT(clientNum, json);
     }

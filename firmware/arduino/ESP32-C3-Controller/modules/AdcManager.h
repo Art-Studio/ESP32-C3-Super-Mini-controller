@@ -60,9 +60,6 @@ public:
         record.state.gpio = gpio;
         record.state.channel = static_cast<uint8_t>(info->adcChannel);
 
-        Serial.printf("[DEBUG] ADC input name: '%s'\n", name);
-        Serial.print("[DEBUG] ADC input bytes:");
-
         for (size_t i = 0; i <= strlen(name); ++i) {
             Serial.printf(" %02X", static_cast<uint8_t>(name[i]));
         }
@@ -70,8 +67,6 @@ public:
         Serial.println();
 
         strncpy(record.state.name, name, sizeof(record.state.name) - 1);
-
-        Serial.printf("[DEBUG] ADC stored name: '%s'\n", record.state.name);
 
         record.ownerId = ownerId;
         analogSetPinAttenuation(gpio, ADC_11db);
@@ -121,14 +116,6 @@ public:
         if (!initialized || index >= channelCount) return false;
 
         state = channels[index].state;
-
-        Serial.printf(
-            "[DEBUG] getChannelState GPIO%u name='%s'\n",
-            state.gpio,
-            state.name
-        );
-
-        Serial.print("[DEBUG] Channel name bytes:");
 
         for (size_t i = 0; i < sizeof(state.name); ++i) {
             Serial.printf(" %02X", static_cast<uint8_t>(state.name[i]));
