@@ -318,10 +318,10 @@ private:
 
         // Reject enum values not represented by the supported schema.
         switch (assignment.type) {
-            case PeripheralType::INPUT:
-            case PeripheralType::OUTPUT:
-            case PeripheralType::INPUT_PULLUP:
-            case PeripheralType::INPUT_PULLDOWN:
+            case PeripheralType::DIGITAL_INPUT:
+            case PeripheralType::DIGITAL_OUTPUT:
+            case PeripheralType::DIGITAL_INPUT_PULLUP:
+            case PeripheralType::DIGITAL_INPUT_PULLDOWN:
             case PeripheralType::ADC:
             case PeripheralType::PWM:
                 return true;

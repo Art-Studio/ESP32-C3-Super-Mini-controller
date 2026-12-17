@@ -12,20 +12,20 @@ static constexpr size_t PERIPHERAL_NAME_MAX_LENGTH = 32;
 static constexpr size_t PERIPHERAL_SETTINGS_JSON_MAX_LENGTH = 128;
 
 enum class PeripheralType : uint8_t {
-    INPUT,
-    OUTPUT,
-    INPUT_PULLUP,
-    INPUT_PULLDOWN,
+    DIGITAL_INPUT,
+    DIGITAL_OUTPUT,
+    DIGITAL_INPUT_PULLUP,
+    DIGITAL_INPUT_PULLDOWN,
     ADC,
     PWM
 };
 
 static inline const char* peripheralTypeToString(PeripheralType type) {
     switch (type) {
-        case PeripheralType::INPUT:          return "INPUT";
-        case PeripheralType::OUTPUT:         return "OUTPUT";
-        case PeripheralType::INPUT_PULLUP:   return "INPUT_PULLUP";
-        case PeripheralType::INPUT_PULLDOWN: return "INPUT_PULLDOWN";
+        case PeripheralType::DIGITAL_INPUT:          return "INPUT";
+        case PeripheralType::DIGITAL_OUTPUT:         return "OUTPUT";
+        case PeripheralType::DIGITAL_INPUT_PULLUP:   return "INPUT_PULLUP";
+        case PeripheralType::DIGITAL_INPUT_PULLDOWN: return "INPUT_PULLDOWN";
         case PeripheralType::ADC:            return "ADC";
         case PeripheralType::PWM:            return "PWM";
         default:                             return "UNKNOWN";
@@ -39,13 +39,13 @@ static inline bool peripheralTypeFromString(
     if (value == nullptr) return false;
 
     if (strcmp(value, "INPUT") == 0) {
-        type = PeripheralType::INPUT;
+        type = PeripheralType::DIGITAL_INPUT;
     } else if (strcmp(value, "OUTPUT") == 0) {
-        type = PeripheralType::OUTPUT;
+        type = PeripheralType::DIGITAL_OUTPUT;
     } else if (strcmp(value, "INPUT_PULLUP") == 0) {
-        type = PeripheralType::INPUT_PULLUP;
+        type = PeripheralType::DIGITAL_INPUT_PULLUP;
     } else if (strcmp(value, "INPUT_PULLDOWN") == 0) {
-        type = PeripheralType::INPUT_PULLDOWN;
+        type = PeripheralType::DIGITAL_INPUT_PULLDOWN;
     } else if (strcmp(value, "ADC") == 0) {
         type = PeripheralType::ADC;
     } else if (strcmp(value, "PWM") == 0) {
@@ -59,7 +59,7 @@ static inline bool peripheralTypeFromString(
 
 struct PeripheralAssignment {
     uint8_t gpio = 0;
-    PeripheralType type = PeripheralType::INPUT;
+    PeripheralType type = PeripheralType::DIGITAL_INPUT;
     char name[PERIPHERAL_NAME_MAX_LENGTH + 1] = {};
     bool enabled = true;
 
