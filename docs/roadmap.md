@@ -1,6 +1,6 @@
 # Development Roadmap
 
-This roadmap reflects the current repository implementation and the verification reported for the ESP32-C3 Super Mini Controller. A checked item means the functionality is implemented; hardware-specific items are checked only when their behavior has been verified on the board.
+This roadmap reflects the current repository implementation, the hardware verification reported for the ESP32-C3 Super Mini Controller, and the approved target architecture for Dynamic Peripheral Management. A checked item means implemented; hardware-specific items are checked only when verified on the board. Future architecture items remain unchecked until implemented and tested.
 
 ## Phase 1 — Project foundation and connectivity
 
@@ -24,6 +24,8 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Implement centralized GPIO hardware metadata.
 - [x] Reserve GPIO9 for the BOOT function.
 - [x] Implement runtime GPIO reservation and release.
+- [ ] Implement owner-aware GPIO acquisition and release.
+- [ ] Implement dynamic user assignment model and capability validation.
 - [ ] Verify all GPIO electrical behavior with external circuits.
 
 ## Phase 3 — Web settings and Dashboard
@@ -43,7 +45,9 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Add frontend loading, connection and API error handling.
 - [x] Add Wi-Fi Modem Sleep, onboard LED test, External Software Reset, restart and Deep Sleep controls.
 - [x] Preserve System panel input state during periodic data refresh.
-- [ ] Add ADC controls and live readings to the Dashboard.
+- [ ] Replace the GPIO control view with a dynamic assignment editor.
+- [ ] Add device-centric Peripherals page.
+- [ ] Add generic peripheral cards and type-specific live data views.
 
 ## Phase 4 — Real-time communication and system control
 
@@ -79,13 +83,28 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Preserve endpoint-specific response shapes for compatibility.
 - [x] Verify REST health, system, GPIO, Reset and ADC endpoints.
 - [x] Verify reserved GPIO error status and payload.
-- [x] Document REST endpoints and response structures.
-- [x] Document WebSocket events and payload structure.
+- [x] Document current REST endpoints and response structures.
+- [x] Document current WebSocket events and payload structure.
 - [x] Document Wi-Fi Modem Sleep and Deep Sleep behavior.
 - [x] Document GPIO0 reset/wake-up sharing and GPIO8 LED test.
-- [x] Document ADC architecture, API and hardware configuration.
+- [x] Document current ADC architecture, API and hardware configuration.
+- [x] Approve Dynamic Peripheral Management target architecture.
+- [x] Specify target configuration, lifecycle, NVS and API contracts.
+- [ ] Implement and verify target contracts.
 
-## Phase 6 — ADC and PWM
+## Phase 6 — Dynamic Peripheral Management foundation
+
+- [ ] Introduce explicit GPIO owner identity and owner-checked acquire/release.
+- [ ] Separate hardware warnings, permanent reservations, user assignments and runtime ownership.
+- [ ] Implement `PeripheralConfigStore` using Preferences (NVS).
+- [ ] Add versioned configuration schema and migration/recovery behavior.
+- [ ] Implement `PeripheralRegistry` for runtime device states.
+- [ ] Implement `PeripheralManager` as the only user peripheral lifecycle dispatcher.
+- [ ] Implement transactional apply/change/remove/disable operations and rollback.
+- [ ] Integrate system managers (Reset, Deep Sleep, onboard LED test) with owner-aware resources.
+- [ ] Restore valid enabled assignments at boot without blocking unrelated devices on individual errors.
+
+## Phase 7 — ADC migration and generic API
 
 ### ADC
 
@@ -102,19 +121,36 @@ This roadmap reflects the current repository implementation and the verification
 - [x] Verify independent potentiometer operation on hardware.
 - [x] Verify ADC operation while Wi-Fi is connected.
 - [ ] Verify voltage measurement accuracy across the full input range.
+- [ ] Replace fixed ADC GPIO1/GPIO3 mapping with dynamically registered ADC channels.
+- [ ] Route ADC start/stop/reconfiguration through PeripheralManager.
+- [ ] Expose ADC devices through PeripheralRegistry.
+- [ ] Add generic `/api/peripherals` endpoint and lifecycle events.
+- [ ] Add assignment create/update/delete endpoints.
+- [ ] Preserve legacy ADC API/events during frontend migration, then define deprecation policy.
 
-### PWM
+## Phase 8 — PWM
 
-- [ ] Implement PWM configuration.
-- [ ] Support frequency and duty-cycle control.
+- [ ] Implement PWM executor using ESP32-C3 LEDC.
+- [ ] Validate frequency, resolution, duty cycle and LEDC resource allocation.
+- [ ] Route PWM lifecycle through PeripheralManager.
+- [ ] Add PWM device state and WebSocket updates.
+- [ ] Verify LED brightness, duty-cycle adjustment, frequency and multiple channels on hardware.
 
-## Phase 7 — Hardware peripherals
+## Phase 9 — I²C and SPI
 
-- [ ] Implement I2C scanner.
-- [ ] Implement SPI configuration.
-- [ ] Add peripheral conflict management.
+### I²C
+- [ ] Define bus-level configuration for SDA/SCL.
+- [ ] Implement I²C bus ownership and conflict validation.
+- [ ] Implement I²C scanner and device registry integration.
+- [ ] Test SSD1306 OLED and BME280 sensor.
 
-## Phase 8 — Integrations and security
+### SPI
+- [ ] Define bus-level configuration for SCLK/MOSI/MISO and CS pins.
+- [ ] Implement SPI bus ownership and conflict validation.
+- [ ] Integrate SPI devices with PeripheralRegistry.
+- [ ] Test MicroSD SPI module and card.
+
+## Phase 10 — Integrations and security
 
 - [ ] Implement API token authentication.
 - [ ] Define authorization rules for state-changing endpoints.
@@ -123,19 +159,23 @@ This roadmap reflects the current repository implementation and the verification
 - [ ] Add Home Assistant integration.
 - [ ] Create OpenAPI documentation.
 
-## Phase 9 — Additional hardware verification
+## Phase 11 — Additional hardware verification
 
 - [ ] Verify GPIO input change notifications with physical external signals.
 - [ ] Verify pull-up and pull-down electrical behavior.
 - [ ] Verify GPIO output behavior under intended external loads.
 - [ ] Verify ADC voltage accuracy.
+- [ ] Verify dynamic reassignment while running.
+- [ ] Verify conflicting assignments and system resource arbitration.
+- [ ] Verify NVS restore after reboot and recovery from malformed configuration.
 - [ ] Verify PWM.
 - [ ] Verify I2C.
 - [ ] Verify SPI.
 
 ## Next development priorities
 
-1. Complete electrical verification of GPIO inputs, pull-up/pull-down modes and external loads.
-2. Complete ADC voltage accuracy verification and implement PWM.
-3. Implement I2C and SPI.
-4. Plan authentication and authorization before exposing the controller beyond a trusted local network.
+1. Implement owner-aware GPIO resource arbitration without changing current behavior.
+2. Implement versioned NVS configuration and PeripheralRegistry.
+3. Implement PeripheralManager lifecycle and migrate ADC from fixed channels to dynamic assignments.
+4. Add generic REST/WebSocket contracts and migrate the Dashboard to GPIO assignments plus device-centric Peripherals.
+5. Implement PWM, then I²C and SPI.

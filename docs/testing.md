@@ -1,7 +1,7 @@
 # Hardware Test Bench
 
 **Platform:** ESP32-C3 Super Mini  
-**Test Bench Version:** 1.1  
+**Test Bench Version:** 1.2  
 **Firmware:** ESP32-C3 Controller  
 **Hardware Logic:** 3.3 V
 
@@ -21,21 +21,21 @@
 | CH341 MinProgrammer | 1 | External SPI Flash / EEPROM experiments |
 | USB-C cable | 1 | Power and firmware upload |
 
-## 2. GPIO Test Configuration
+## 2. Current GPIO Test Configuration
 
-| GPIO | Purpose | Status |
-|---|---|---|
-| GPIO0 | External Software Reset / Deep Sleep Wake-up | Implemented and tested |
-| GPIO1 | ADC1_CH1 / Potentiometer 1 | ADC implemented; reserved while ADC manager is active |
-| GPIO2 | ADC1_CH2 / GPIO | Restricted |
-| GPIO3 | ADC1_CH3 / Potentiometer 2 | ADC implemented; reserved while ADC manager is active |
-| GPIO8 | Onboard LED test | Implemented and tested |
-| GPIO9 | BOOT button | Reserved |
-| GPIO10 | General-purpose GPIO / PWM | Available |
+| GPIO | Current purpose / status |
+|---|---|
+| GPIO0 | External Software Reset / Deep Sleep Wake-up; system-owned while active |
+| GPIO1 | ADC1_CH1 / Potentiometer 1; fixed ADC assignment in current firmware |
+| GPIO2 | ADC1_CH2 / GPIO; strapping warning |
+| GPIO3 | ADC1_CH3 / Potentiometer 2; fixed ADC assignment in current firmware |
+| GPIO8 | Onboard LED test; temporary reservation |
+| GPIO9 | BOOT button; permanently reserved |
+| GPIO10 | General-purpose GPIO |
 
-The authoritative pin configuration is maintained in `config/Pins.h`.
+The authoritative board pin configuration is maintained in `config/Pins.h`. The table above describes the current test firmware, not the future user-configurable assignment list.
 
-## 3. Test Modules
+## 3. Current Test Modules
 
 ### GPIO
 
@@ -90,7 +90,67 @@ Planned external equipment:
 - MicroSD SPI module
 - MicroSD card
 
-## 4. Electrical Safety
+## 4. Dynamic Peripheral Management Test Plan (Not Yet Implemented)
+
+These are acceptance tests for the target architecture. Do not mark them passed until the corresponding firmware is implemented and tested on the board.
+
+### GPIO resource ownership
+
+- [ ] An unassigned exposed GPIO is reported as available.
+- [ ] GPIO9 is always rejected for user assignment.
+- [ ] GPIO0 is unavailable while External Software Reset is enabled.
+- [ ] GPIO0 becomes available after Reset is disabled, unless another system function owns it.
+- [ ] GPIO0 is acquired by Deep Sleep preparation and released appropriately after normal boot.
+- [ ] GPIO8 is temporarily unavailable during the onboard LED test and available again afterward.
+- [ ] Hardware warning metadata is shown independently from reservation status.
+- [ ] Two managers cannot acquire the same GPIO.
+- [ ] A manager cannot release a GPIO owned by another manager.
+- [ ] A failed acquisition leaves the existing owner and hardware state unchanged.
+
+### Assignment lifecycle
+
+- [ ] Assign GPIO1 → ADC → Potentiometer 1; verify ADC starts.
+- [ ] Verify the device appears in Peripherals with type, GPIO, status, raw and voltage.
+- [ ] Change GPIO1 from ADC to OUTPUT; verify ADC stops and releases GPIO1 before OUTPUT starts.
+- [ ] Remove an assignment; verify the device stops and GPIO is released.
+- [ ] Disable a device; verify configuration remains stored but runtime resources are released.
+- [ ] Rename a device; verify the runtime registry and Dashboard update.
+- [ ] Submit an unsupported type or invalid settings; verify a structured error and no partial resource claim.
+- [ ] Force a peripheral startup failure; verify status `error`, not `running`.
+- [ ] Force a new assignment failure; verify previous assignment is restored when possible.
+- [ ] Verify safe behavior when both new startup and rollback fail.
+
+### NVS persistence and boot restore
+
+- [ ] Save multiple GPIO assignments and reboot.
+- [ ] Verify enabled valid assignments start after reboot.
+- [ ] Verify disabled assignments remain configured but stopped.
+- [ ] Verify an invalid assignment does not prevent unrelated devices from starting.
+- [ ] Verify missing, malformed and unsupported-version configuration is handled safely.
+- [ ] Verify configuration changes are not written on every live ADC value update.
+- [ ] Verify NVS save failure is reported and runtime/configuration consistency is preserved.
+
+### REST, WebSocket and Dashboard
+
+- [ ] Read GPIO assignment and availability through REST.
+- [ ] Create, update and delete assignments through REST.
+- [ ] Read the generic peripheral registry through REST.
+- [ ] Receive `peripheral_added`, `peripheral_removed`, `peripheral_changed` and `peripheral_value_changed`.
+- [ ] Receive a complete `initial_state` after WebSocket reconnect.
+- [ ] Verify the GPIO page lists physical pins and assignments.
+- [ ] Verify the Peripherals page lists devices rather than raw GPIO rows.
+- [ ] Verify live ADC values update without periodic REST polling.
+- [ ] Verify existing Reset, Deep Sleep, GPIO and ADC functions during migration.
+
+### Future bus peripherals
+
+- [ ] Reject incomplete/conflicting I²C bus pin pairs.
+- [ ] Verify I²C SDA/SCL are acquired and released as one bus resource.
+- [ ] Verify multiple I²C devices can be represented on one bus.
+- [ ] Reject incomplete/conflicting SPI bus mappings.
+- [ ] Verify SPI bus signals and chip-select pins are managed without ownership conflicts.
+
+## 5. Electrical Safety
 
 - ESP32-C3 GPIO operates at 3.3 V logic.
 - Never apply 5 V directly to GPIO or ADC inputs.
@@ -99,7 +159,7 @@ Planned external equipment:
 - Verify external module voltage compatibility.
 - Avoid unintended loading of strapping pins.
 
-## 5. Test Results
+## 6. Test Results
 
 All physical test results must be recorded separately from software implementation status. A feature marked as implemented does not automatically mean that its electrical behavior has been fully verified.
 

@@ -48,6 +48,22 @@ GPIO input polling is performed by `GpioManager.pollChanges()` from the main loo
 
 GPIO1 and GPIO3 are reserved while ADC monitoring is active and cannot be controlled through the ordinary GPIO API.
 
+### Peripheral Management (planned)
+
+The project has an approved target architecture for dynamic peripheral assignment. Instead of permanently binding peripherals to specific GPIOs, users will be able to assign supported functions and device names to available pins.
+
+The target architecture separates responsibilities:
+
+- `GpioManager` — authoritative GPIO capabilities, availability and resource ownership.
+- `PeripheralManager` — validates assignments and coordinates peripheral lifecycle operations.
+- `PeripheralConfigStore` — stores versioned desired configuration in Preferences (NVS).
+- `PeripheralRegistry` — exposes runtime devices and their current status.
+- Specialized managers (`AdcManager`, `PwmManager`, `I2cManager`, `SpiManager`) — execute hardware-specific operations.
+
+The target Dashboard separates physical pins and their assignments (GPIO) from configured devices and live values (Peripherals). I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
+
+**Status:** architecture approved; implementation has not started. The current fixed ADC assignments (GPIO1 and GPIO3), REST endpoints and WebSocket events described below remain the implemented baseline until migration is completed. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the full specification.
+
 ### External Software Reset (GPIO0)
 
 External Software Reset is enabled by default and its state is stored in ESP32 Preferences (NVS).
@@ -138,22 +154,8 @@ Example response:
   "success": true,
   "count": 2,
   "channels": [
-    {
-      "gpio": 1,
-      "channel": 1,
-      "name": "Potentiometer 1",
-      "raw": 2137,
-      "voltage_mv": 1599,
-      "valid": true
-    },
-    {
-      "gpio": 3,
-      "channel": 3,
-      "name": "Potentiometer 2",
-      "raw": 1969,
-      "voltage_mv": 1476,
-      "valid": true
-    }
+    {"gpio": 1, "channel": 1, "name": "Potentiometer 1", "raw": 2137, "voltage_mv": 1599, "valid": true},
+    {"gpio": 3, "channel": 3, "name": "Potentiometer 2", "raw": 1969, "voltage_mv": 1476, "valid": true}
   ]
 }
 ```
@@ -281,6 +283,7 @@ The project uses 3.3 V logic. Never apply 5 V directly to ESP32-C3 GPIO or ADC p
 ## Documentation
 
 - `docs/architecture.md` — firmware layers, REST contract, WebSocket protocol, managers and data flow.
+- `docs/peripheral-management.md` — approved target architecture and specification for dynamic peripheral assignments (planned, not implemented).
 - `docs/hardware.md` — board pinout, GPIO/ADC assignments, wiring and electrical safety.
 - `docs/roadmap.md` — implementation and verification status.
 - `docs/testing.md` — hardware test bench and recorded test status.
@@ -301,11 +304,18 @@ Implemented:
 - ADC monitoring on GPIO1 and GPIO3, pin reservation, REST endpoint and WebSocket integration.
 - Independent potentiometer operation and ADC operation while Wi-Fi is connected, verified on hardware.
 
+Planned / not yet implemented:
+
+- Dynamic Peripheral Management and user-defined GPIO assignments.
+- Owner-aware GPIO resource management and transactional assignment lifecycle.
+- Peripheral configuration persistence and runtime registry.
+- PWM, I2C and SPI peripheral managers and bus-level resource management.
+- GPIO and Peripherals Dashboard views for dynamic assignments.
+
 Still requiring additional verification or implementation:
 
 - ADC voltage accuracy across the full input range.
 - Electrical verification of GPIO input and pull-up/pull-down behavior with external circuits.
-- PWM, I2C and SPI support.
 - Authentication and authorization.
 - MQTT and Home Assistant integration.
 

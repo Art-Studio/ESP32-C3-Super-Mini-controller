@@ -1,0 +1,296 @@
+# Peripheral Management Specification
+
+**Status:** Architecture approved; implementation not started.  
+**Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
+**Configuration storage:** ESP32 Preferences API (NVS).
+
+## 1. Purpose
+
+Replace fixed peripheral-to-GPIO assignments with user-configurable assignments. The user chooses the function and name of each available GPIO. `GpioManager` owns the GPIO configuration and resource state. `PeripheralManager` dispatches assignments to specialized managers and coordinates their lifecycle.
+
+The Peripherals section of the Dashboard represents devices, not a second GPIO list.
+
+## 2. Responsibilities and authority
+
+| Component | Owns / decides | Must not do |
+|---|---|---|
+| GpioManager | Board pin metadata, user assignment validation, physical pin state, runtime ownership | Implement ADC/PWM/I²C/SPI device behavior |
+| PeripheralManager | Apply/update/remove operations, manager dispatch, lifecycle, rollback, registry coordination | Bypass GpioManager or persist hardware-specific state itself |
+| PeripheralConfigStore | Versioned NVS serialization and migration | Start or stop hardware |
+| PeripheralRegistry | Runtime device records and status | Become a second persistent configuration source |
+| AdcManager | ADC setup, sampling and measurement values | Hard-code user GPIO assignments or save user configuration |
+| PwmManager | PWM/LEDC setup and output control | Claim GPIO outside GpioManager |
+| I2cManager | I²C bus lifecycle and device operations | Treat SDA/SCL as unrelated standalone devices |
+| SpiManager | SPI bus lifecycle and device operations | Claim pins outside the resource model |
+| System managers | Request system-owned resources (Reset, Deep Sleep, LED test) | Silently override active user assignments |
+
+## 3. GPIO assignment model
+
+A basic single-pin assignment contains:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `gpio` | unsigned integer | Physical GPIO number |
+| `type` | enum/string | `INPUT`, `OUTPUT`, `ADC`, `PWM`, etc. |
+| `name` | string | User-visible device name |
+| `enabled` | boolean | Whether the assignment should be started |
+| `settings` | object | Type-specific configuration |
+
+Example:
+
+```json
+{
+  "gpio": 1,
+  "type": "ADC",
+  "name": "Potentiometer 1",
+  "enabled": true,
+  "settings": {}
+}
+```
+
+Initial supported assignment types:
+
+- `INPUT`
+- `OUTPUT`
+- `INPUT_PULLUP`
+- `INPUT_PULLDOWN`
+- `ADC`
+- `PWM`
+
+I²C and SPI are planned but require bus-level models. A bus configuration should identify a bus instance and its signal GPIOs (for example SDA/SCL or MOSI/MISO/SCLK/CS). A bus may host multiple device records. Do not implement I²C/SPI by assigning each signal as an independent user peripheral.
+
+`NONE` means no user assignment. An unassigned exposed GPIO is available unless a hardware/system reservation or active runtime owner prevents it.
+
+## 4. Hardware and system reservations
+
+- GPIO9 is permanently reserved for BOOT.
+- GPIO0 is used by External Software Reset by default and also by Deep Sleep wake-up preparation. It is available to user assignment only when Reset is disabled and no system transition owns it.
+- GPIO8 can be temporarily owned by the onboard LED test.
+- GPIO2 is a strapping pin; GPIO4–GPIO7 have JTAG functions; GPIO20–GPIO21 have UART0 functions. These should be exposed as hardware warnings/capabilities, not automatically treated as permanent reservations.
+- The authoritative exposed pin list and capabilities come from `Pins.h`.
+- Pins not exposed by the selected board configuration must be rejected even if a client submits their GPIO number.
+
+System ownership must use explicit owner identity. `releasePin(gpio)` without an owner check is not sufficient for the target architecture.
+
+## 5. Runtime ownership
+
+The current boolean `runtimeReserved[]` model is insufficient for multiple independent managers. The target resource model records at least:
+
+- GPIO number
+- owner kind / manager identity
+- owner instance or peripheral ID where applicable
+- current hardware mode
+- reservation scope (permanent, user assignment, temporary system use)
+- optional diagnostic reason
+
+Acquisition must fail if another owner holds the pin. Release must fail if the caller is not the current owner. A manager must release only resources it successfully acquired.
+
+The logical user assignment and runtime ownership are related but distinct. A configured ADC pin can have an ADC user assignment while the ADC manager owns it at runtime. A temporary system function may prevent a user assignment from starting.
+
+## 6. Device lifecycle contract
+
+The central manager needs operations equivalent to:
+
+```cpp
+bool begin();
+bool applyAssignment(const PeripheralConfig& config);
+bool removeAssignment(uint8_t gpio);
+bool setEnabled(uint8_t gpio, bool enabled);
+void loop();
+bool getDeviceState(const char* id, PeripheralState& state) const;
+```
+
+This is a conceptual contract, not final source code. Exact types and method signatures should be finalized against the repository's C++ conventions and ArduinoJson version before implementation.
+
+Lifecycle states:
+
+- `stopped`
+- `starting`
+- `running`
+- `stopping`
+- `error`
+
+Each runtime record should include stable identity, type, display name, GPIO or bus reference, status, and optional error code/message and device-specific data.
+
+### Apply/change sequence
+
+1. Validate request shape, type, name and settings.
+2. Validate that GPIOs exist, are exposed and support the requested peripheral.
+3. Check permanent restrictions and system/runtime ownership.
+4. Capture previous configuration and runtime state.
+5. Stop the previous device if it exists.
+6. Release its resources with owner verification.
+7. Acquire required resources for the new assignment.
+8. Initialize the specialized manager.
+9. Persist desired configuration.
+10. Update registry and publish state notifications.
+
+Persistence ordering must be made power-loss safe. Prefer validating and preparing the new runtime first, then committing the versioned desired configuration and publishing the new state. If commit fails, stop the new runtime and restore the previous runtime when possible. If startup or rollback fails, report `error` and leave resources in a safe state.
+
+### Removal
+
+Removal stops the runtime instance, releases resources, removes the desired assignment and updates the registry. It must be idempotent where practical.
+
+### Disable
+
+Disabling stops the device and releases runtime resources but retains the desired configuration with `enabled: false`.
+
+### Startup restore
+
+At boot, load and validate the desired configuration, initialize system resource owners, then restore enabled user assignments. Invalid or conflicting entries must not prevent unrelated devices from starting. Report per-device errors.
+
+## 7. NVS persistence
+
+Use the ESP32 Preferences API. Proposed namespace:
+
+`peripheral-config`
+
+Proposed keys:
+
+- `version` — schema version.
+- `config` — serialized configuration document, or a documented chunked representation if the chosen Preferences value-size limit requires it.
+
+The initial schema version is `1`. Configuration must include only desired user assignments and their settings, not volatile readings or runtime status.
+
+Requirements:
+
+- Validate all loaded data before applying it.
+- Handle missing, malformed and unsupported versions safely.
+- Provide migration hooks for future schema versions.
+- Avoid writing NVS on every ADC/PWM value update.
+- Commit configuration changes only after validation.
+- Define a recovery/default behavior for corrupt data; never invent active assignments from malformed input.
+- Keep system settings such as External Reset in their existing namespaces unless a deliberate migration is designed.
+
+The serialized JSON shown in this document is illustrative. The final storage encoding must respect Preferences/NVS size limits and ArduinoJson memory constraints.
+
+## 8. Peripheral examples
+
+### ADC
+
+Desired assignment:
+
+```json
+{ "gpio": 1, "type": "ADC", "name": "Potentiometer 1", "enabled": true, "settings": {} }
+```
+
+Runtime data:
+
+```json
+{
+  "id": "gpio-1",
+  "type": "ADC",
+  "gpio": 1,
+  "name": "Potentiometer 1",
+  "status": "running",
+  "data": { "raw": 2048, "voltage_mv": 1650, "valid": true }
+}
+```
+
+ADC sampling remains in `AdcManager`. The manager must support dynamically registered channels rather than a fixed `CHANNEL_COUNT = 2` and hard-coded GPIO1/GPIO3 table.
+
+### PWM
+
+A PWM assignment contains settings such as frequency, resolution and duty cycle. The implementation must validate ESP32-C3 LEDC resource availability and avoid channel/timer conflicts. The user-facing device appears in Peripherals.
+
+### I²C and SPI
+
+These are bus resources, not just pin modes. The configuration model must represent bus identity, signal mapping, bus settings and attached device addresses/chip-selects. Validate the complete bus assignment before acquiring any of its pins.
+
+## 9. REST API target
+
+The exact route names may be aligned with existing route conventions during implementation. Proposed contract:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/gpio` | List exposed pins, capabilities, assignments and availability |
+| `GET` | `/api/gpio/{pin}` | Read one pin and its assignment |
+| `PUT` | `/api/gpio/{pin}/assignment` | Create or replace a user assignment |
+| `DELETE` | `/api/gpio/{pin}/assignment` | Remove user assignment |
+| `GET` | `/api/peripherals` | List runtime peripheral devices |
+| `GET` | `/api/peripherals/{id}` | Read one device and its state |
+| `PUT` | `/api/peripherals/{id}/enabled` | Enable/disable a configured device |
+
+A successful configuration response should include the accepted desired assignment and actual runtime status. A saved assignment whose hardware startup failed must return a clear failure/status representation; it must not be presented as running.
+
+Use structured errors with stable codes, for example:
+
+- `GPIO_NOT_FOUND`
+- `GPIO_NOT_EXPOSED`
+- `GPIO_HARDWARE_WARNING`
+- `GPIO_RESERVED`
+- `GPIO_OWNED`
+- `PERIPHERAL_UNSUPPORTED`
+- `PERIPHERAL_CONFIG_INVALID`
+- `PERIPHERAL_START_FAILED`
+- `PERIPHERAL_STOP_FAILED`
+- `NVS_SAVE_FAILED`
+
+Do not break existing routes until frontend migration and compatibility behavior are planned.
+
+## 10. WebSocket target
+
+Keep the current `{ "event": "...", "data": {} }` envelope.
+
+Proposed events:
+
+| Event | Meaning |
+|---|---|
+| `peripheral_added` | A runtime device was created |
+| `peripheral_removed` | A runtime device was removed |
+| `peripheral_changed` | Assignment or lifecycle state changed |
+| `peripheral_value_changed` | Live device data changed |
+| `gpio_changed` | GPIO availability, ownership or metadata changed |
+
+`initial_state` should eventually contain `gpio` assignment/availability information and a `peripherals` collection. During migration, existing `adc` data and `adc_changed` may be retained until all clients consume the generic peripheral model.
+
+WebSocket is notification-only. Configuration commands remain REST operations.
+
+## 11. Dashboard behavior
+
+### GPIO page
+
+Display exposed physical GPIOs, hardware warnings, system reservations, runtime owner, current assignment and controls for changing/removing assignments.
+
+### Peripherals page
+
+Display connected/configured devices, not raw pin rows. Each device card should be generic at the top level and provide type-specific details.
+
+Example:
+
+```text
+Potentiometer 1
+  Type: ADC
+  GPIO: 1
+  Status: Running
+  Raw: 2048
+  Voltage: 1650 mV
+```
+
+The list must be populated from `/api/peripherals` and updated by WebSocket events. New peripheral types should register their own data renderer without changing the common registry model.
+
+## 12. Implementation phases
+
+1. **Resource model:** owner-aware GPIO acquire/release, capabilities and assignment types. Preserve existing behavior.
+2. **Persistence:** versioned `PeripheralConfigStore`, validation and safe startup loading.
+3. **Dispatcher:** `PeripheralManager`, runtime registry and lifecycle/rollback.
+4. **ADC migration:** replace fixed GPIO1/GPIO3 channels with dynamic ADC assignments; preserve existing measurements and notifications.
+5. **API and WebSocket:** generic assignment and peripheral endpoints/events; retain compatibility during frontend migration.
+6. **Dashboard:** separate GPIO configuration from device-centric Peripherals.
+7. **PWM:** implement and test PWM executor.
+8. **I²C/SPI:** add bus-level configuration, ownership and device discovery/management.
+9. **Security and resilience:** authentication/authorization, corrupted NVS tests, power-loss and conflict tests.
+
+## 13. Acceptance criteria
+
+- No specialized manager can claim or release a GPIO behind GpioManager's back.
+- Two owners cannot acquire the same GPIO.
+- GPIO9 remains unavailable to user assignments.
+- GPIO0 cannot be assigned while External Reset or a system sleep transition owns it.
+- A GPIO assignment survives normal reboot.
+- Invalid/corrupt configuration cannot crash startup or block unrelated peripherals.
+- Changing ADC to OUTPUT stops ADC and releases its resources before GPIO output starts.
+- Removing/disabling a peripheral stops it and releases runtime ownership.
+- Failed startup is visible as an error, never as a running device.
+- Existing Reset, Deep Sleep, GPIO and ADC behavior remains functional during migration.
+- Dashboard Peripherals lists devices and live state; GPIO page remains the physical pin configuration view.

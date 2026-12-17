@@ -2,290 +2,273 @@
 
 ## 1. Overview
 
-The ESP32-C3 is the device backend. It manages Wi-Fi, HTTP and WebSocket services, stores web settings and power/reset settings in Preferences (NVS), exposes system/GPIO/ADC functionality through REST, publishes real-time state notifications, and serves an embedded settings page plus a dashboard HTML shell.
+The ESP32-C3 is the device backend. It manages Wi-Fi, HTTP and WebSocket services, system functions, GPIO resources and peripheral devices. Preferences (NVS) stores persistent settings and the user-defined GPIO/peripheral configuration.
 
-The browser loads dashboard CSS and JavaScript from externally hosted URLs. The ESP32 does not fetch or store those frontend files.
+The browser loads dashboard CSS and JavaScript from externally hosted URLs. The ESP32 serves the settings page and dashboard HTML shell; it does not fetch or store those frontend assets.
 
-The GPIO and ADC hardware map is centralized in `firmware/arduino/ESP32-C3-Controller/config/Pins.h`. Shared JSON helpers are in `firmware/arduino/ESP32-C3-Controller/core/JsonHelpers.h`.
+The board pin map and hardware restrictions are centralized in `firmware/arduino/ESP32-C3-Controller/config/Pins.h`. Shared JSON helpers are in `firmware/arduino/ESP32-C3-Controller/core/JsonHelpers.h`.
 
-## 2. Architecture layers
+The firmware is moving from fixed peripheral assignments to **Dynamic Peripheral Management**. This is an approved target architecture, not yet an implemented feature. The current code still contains the fixed ADC assignment described in Section 8.
 
-### 2.1 Hardware and GPIO layer
+## 2. Architecture principles
 
-`ControllerGpioManager` owns GPIO configuration, digital reads/writes, runtime reservation, state tracking, input polling and a change callback.
+1. `GpioManager` is the single source of truth for physical GPIO availability, logical assignment and runtime ownership.
+2. `PeripheralManager` is the central dispatcher and lifecycle coordinator for user-configured peripheral devices.
+3. Specialized managers (`AdcManager`, `PwmManager`, `I2cManager`, `SpiManager`) execute hardware operations. They do not own user configuration or persist it.
+4. Desired configuration and actual runtime state are separate.
+5. System functions (Reset, Deep Sleep preparation, onboard LED test, USB/UART and boot-critical hardware) must participate in the same resource-conflict model.
+6. REST is used for commands and requested data. WebSocket is used for initial state and live notifications.
+7. Hardware restrictions are not the same as reservations: a strapping/JTAG/UART warning does not automatically make a pin unavailable.
 
-Supported modes: `INPUT`, `OUTPUT`, `INPUT_PULLUP` and `INPUT_PULLDOWN`.
+## 3. Target architecture
 
-GPIO9 is permanently reserved for BOOT. GPIO0 is shared by External Software Reset and Deep Sleep wake-up. GPIO10 remains available for ordinary GPIO use.
+```text
+                         Dashboard
+                             |
+                       HTTP / WebSocket
+                             |
+                    WebServer / WebSocket
+                             |
+                    PeripheralManager
+                     /       |       \
+                    /        |        \
+             AdcManager  PwmManager  I2cManager ... SpiManager
+                    \        |        /
+                     \       |       /
+                       GpioManager
+                    /       |       \
+             GPIO state  Ownership  Validation
+                       |
+                PeripheralConfigStore
+                       |
+                  Preferences (NVS)
 
-The main `loop()` calls `gpioManager.pollChanges()`. Configured input pins are checked at the interval defined by `GPIO_UPDATE_INTERVAL_MS`; detected changes are sent through the registered callback and broadcast by WebSocket.
+System managers (Reset, Deep Sleep, LED test) request/release
+GPIO resources through GpioManager using explicit owner identities.
+```
 
-### 2.2 ADC manager
+### 3.1 GpioManager
 
-`ControllerAdcManager` manages analog input measurements independently from the GPIO manager.
+`GpioManager` remains the authority for the physical pins exposed by the selected board. It is responsible for:
 
-The first implementation supports:
+- Board pin lookup and hardware capability metadata.
+- Permanent hardware reservations, including BOOT on GPIO9.
+- User assignment records and their validation.
+- Runtime ownership and safe acquire/release operations.
+- GPIO mode, digital read/write and input change tracking where applicable.
+- Preventing two managers or system functions from owning the same pin.
+- Reporting availability, restrictions, assignment and owner information.
 
-| GPIO | ADC Unit | ADC Channel | Name |
-|---|---|---|---|
-| GPIO1 | ADC1 | ADC1_CH1 | Potentiometer 1 |
-| GPIO3 | ADC1 | ADC1_CH3 | Potentiometer 2 |
+A peripheral manager must never bypass `GpioManager` to claim a pin. Existing `reservePin()` / `releasePin()` behavior must be evolved carefully: release must verify the owner, so one manager cannot release another manager's resource.
 
-The manager:
+### 3.2 PeripheralManager
 
-- Validates GPIO-to-ADC mapping against `Pins.h`.
-- Checks whether a pin is already runtime-reserved before attempting to reserve it.
-- Reserves ADC pins through `ControllerGpioManager::reservePin()`.
-- Prevents GPIO Manager from controlling pins used for analog input.
-- Uses 12-bit ADC resolution and `ADC_11db` attenuation.
-- Averages 16 samples per measurement.
-- Updates measurements every 100 ms.
-- Stores the latest raw and calibrated millivolt readings.
-- Notifies subscribers when the raw reading changes by at least 8 counts from the last notified value.
+`PeripheralManager` is the single entry point for user peripheral lifecycle operations:
 
-ADC measurements are performed by `adcManager.loop()` from the main application loop. REST handlers read the latest stored measurements and do not trigger additional conversions.
+- Apply a complete configuration or a configuration change.
+- Validate the requested assignment with `GpioManager`.
+- Stop the previous runtime instance when replacing/removing a device.
+- Acquire resources for the new instance.
+- Start the appropriate specialized manager.
+- Update the runtime registry and publish lifecycle events.
+- Roll back to the previous runtime configuration when possible.
+- Report a clear error state if rollback or startup fails.
 
-The ADC manager does not change the behavior of GPIO, External Software Reset, Deep Sleep or onboard LED managers.
+It coordinates specialized managers; it does not implement ADC/PWM/I²C/SPI electrical operations itself.
 
-### 2.3 External Software Reset
+### 3.3 Specialized managers
 
-`ControllerExternalReset` manages the GPIO0 reset input.
+Specialized managers are executors:
 
-- GPIO: `0` (`EXTERNAL_RESET_GPIO`)
-- NVS namespace: `external-reset`
-- NVS key: `enabled`
-- Default state: enabled (`true`)
-- Active level: LOW
-- Pin mode while enabled: `INPUT_PULLUP`
-- Debounce interval: `50 ms`
+| Manager | Responsibility |
+|---|---|
+| `AdcManager` | ADC channel setup, sampling, filtering and measurement state |
+| `PwmManager` | LEDC channel setup, frequency, resolution and duty cycle |
+| `I2cManager` | I²C bus setup, SDA/SCL ownership and device operations |
+| `SpiManager` | SPI bus setup, signal ownership and device operations |
 
-When enabled, the manager reserves GPIO0 through `ControllerGpioManager`, configures the input pull-up and monitors the pin. A stable LOW state after debounce requests `ESP.restart()`. When disabled, GPIO0 is released until Deep Sleep preparation reserves it.
+They receive validated assignments from `PeripheralManager`, acquire resources through `GpioManager` (or a coordinated bus resource for grouped interfaces), expose runtime state and stop cleanly when asked.
 
-Changing the setting updates runtime reservation, persists the value in NVS and invokes a callback. WebSocket broadcasts `reset_changed` and updated GPIO0 metadata.
+### 3.4 Configuration store and runtime registry
 
-### 2.4 Wi-Fi power management
+`PeripheralConfigStore` is responsible for reading/writing versioned configuration in Preferences (NVS). It does not start hardware.
 
-`ControllerWiFiManager` configures Wi-Fi station mode, reconnection and Modem Sleep.
+`PeripheralRegistry` represents devices that are currently known to the runtime system and their states. It is not a second configuration source. The persisted desired configuration remains authoritative after reboot.
 
-- NVS namespace: `wifi-power`
-- NVS key: `sleep_enabled`
-- Default: enabled (`true`)
-- Runtime API: `WiFi.setSleep(sleepEnabled)`
+## 4. GPIO and hardware policy
 
-Modem Sleep is distinct from Deep Sleep. Before Deep Sleep, Wi-Fi auto-reconnect is disabled, the station disconnects and Wi-Fi mode is switched off.
+- GPIO9 is permanently reserved for BOOT.
+- GPIO0 is used by External Software Reset and Deep Sleep wake-up according to system configuration.
+- RESET is enabled by default in the current firmware. While enabled, GPIO0 is unavailable to user peripherals. When disabled and not required by a sleep transition, it may be assigned to a user peripheral.
+- Deep Sleep preparation may temporarily acquire GPIO0 as a system resource.
+- GPIO8 may be temporarily acquired by the onboard LED test.
+- GPIO2 is a strapping pin; GPIO4–GPIO7 have JTAG functions; GPIO20–GPIO21 have UART0 functions. These are hardware warnings/capabilities, not blanket software reservations.
+- GPIO11 is not exposed by this board configuration. GPIO12–GPIO17 are used for flash; GPIO18–GPIO19 are used by USB Serial/JTAG.
+- Actual exposed pins and capabilities must always come from `Pins.h`, not from a hard-coded list in the Dashboard.
 
-### 2.5 Onboard LED test
+A hardware warning should be exposed to the user before assignment. The firmware may reject assignments that conflict with an active system function or an unsupported peripheral capability.
 
-`ControllerOnboardLed` manages a temporary GPIO8 test.
+## 5. Configuration model
 
-- GPIO: `8`
-- Blink count: `4`
-- Toggle interval: `250 ms`
-- GPIO8 is reserved only for the duration of the test.
+The target model separates a GPIO assignment from a peripheral runtime instance.
 
-The manager refuses to start if GPIO8 is configured or reserved. At completion, it returns GPIO8 to input/high-impedance mode and releases the reservation.
-
-### 2.6 Deep Sleep manager
-
-`ControllerDeepSleep` owns the Deep Sleep transition and wake-up configuration.
-
-- Wake GPIO: GPIO0
-- GPIO wake level: LOW
-- Timer wake-up: requested duration
-- REST API duration range: 1–86400 seconds
-
-The REST handler validates and schedules the transition, returning HTTP `202 Accepted`. The server then stops HTTP, shuts down Wi-Fi and enters Deep Sleep. GPIO0 is reserved and configured as `INPUT_PULLUP`; a held-LOW button prevents sleep entry. Timer or GPIO wake-up restarts the chip through the normal boot sequence.
-
-### 2.7 Settings layer
-
-`ControllerWebSettings` stores external resource URLs in Preferences (NVS):
-
-- Namespace: `web-ui`
-- `css_url`: stylesheet URL
-- `js_url`: JavaScript URL
-- Maximum URL length: 255 characters
-- Accepted schemes: `http://` and `https://`
-
-### 2.8 JSON handling
-
-`ControllerJson` in `core/JsonHelpers.h` provides shared helpers to serialize HTTP JSON responses, generate structured and legacy errors, append GPIO metadata and append ADC channel state.
-
-REST handlers use ArduinoJson for response construction and request deserialization. WebSocket messages are also built with ArduinoJson.
-
-REST and WebSocket intentionally have different top-level envelopes: REST endpoints return endpoint-specific objects, while WebSocket messages use `event` and `data`.
-
-## 3. Communication layer
-
-HTTP and WebSocket are separate services:
-
-| Service | Port | Responsibility |
-|---|---:|---|
-| HTTP (`WebServer`) | 80 | Settings, REST API, dashboard shell |
-| WebSocket (`WebSocketsServer`) | 81 | Initial state and live notifications |
-
-### 3.1 HTTP routes
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/` | Embedded settings page |
-| `POST` | `/api/web-settings` | Validate and save CSS/JS URLs |
-| `GET` | `/dashboard` | Dashboard shell |
-| `GET` | `/api/health` | Health status |
-| `GET` | `/api/system` | Device and system information |
-| `GET` | `/api/system/reset` | External Software Reset state |
-| `PUT` | `/api/system/reset` | Enable or disable External Software Reset |
-| `GET` | `/api/system/wifi-sleep` | Wi-Fi Modem Sleep state |
-| `PUT` | `/api/system/wifi-sleep` | Enable or disable Wi-Fi Modem Sleep |
-| `POST` | `/api/system/led-test` | Start GPIO8 LED test |
-| `POST` | `/api/system/restart` | Schedule software restart |
-| `POST` | `/api/system/deep-sleep` | Schedule Deep Sleep |
-| `GET` | `/api/gpio` | List exposed pins and metadata |
-| `GET` | `/api/gpio/{pin}` | Read pin state and metadata |
-| `PUT` | `/api/gpio/{pin}/mode` | Configure pin mode |
-| `PUT` | `/api/gpio/{pin}/value` | Set output value |
-| `GET` | `/api/adc` | Read latest ADC measurements |
-
-GPIO mode request: `{"mode":"OUTPUT"}`. Supported modes are `INPUT`, `OUTPUT`, `INPUT_PULLUP` and `INPUT_PULLDOWN`. GPIO output request: `{"value":"HIGH"}`. Supported values are `HIGH` and `LOW`.
-
-### 3.2 REST response shapes
-
-`GET /api/adc` returns `success`, `count` and `channels`. Each channel contains:
-
-- `gpio`
-- `channel`
-- `name`
-- `raw`
-- `voltage_mv`
-- `valid`
-
-The endpoint returns the latest state stored by `AdcManager`; it does not initiate conversions. If the manager is unavailable, it returns HTTP `503` with error code `ADC_UNAVAILABLE`.
-
-`GET /api/gpio` returns `success`, `count` and `pins`. Pin entries contain state fields and hardware metadata. GPIO1 and GPIO3 report runtime reservation while ADC is active, and normal GPIO operations are rejected for those pins.
-
-Most API errors use the structure:
+Example desired configuration:
 
 ```json
 {
-  "success": false,
-  "error": {
-    "code": "GPIO_RESERVED",
-    "message": "GPIO is temporarily reserved by a system function."
+  "version": 1,
+  "pins": [
+    { "gpio": 1, "type": "ADC", "name": "Potentiometer 1", "enabled": true, "settings": {} },
+    { "gpio": 2, "type": "PWM", "name": "LED Dimmer", "enabled": true,
+      "settings": { "frequency": 5000, "resolution": 12 } },
+    { "gpio": 10, "type": "OUTPUT", "name": "Relay 1", "enabled": true, "settings": {} }
+  ]
+}
+```
+
+The example is illustrative. I²C and SPI require grouped bus configuration because each bus uses multiple signals and may serve multiple devices. They must not be modelled as unrelated independent peripherals on each pin.
+
+`type: NONE` (or removal of the assignment) means the user assignment is cleared. `enabled: false` retains the desired configuration but does not start the device.
+
+## 6. Runtime state
+
+Desired configuration and runtime state must not be conflated.
+
+Example runtime state:
+
+```json
+{
+  "id": "gpio-1",
+  "gpio": 1,
+  "type": "ADC",
+  "name": "Potentiometer 1",
+  "status": "running",
+  "data": {
+    "raw": 2048,
+    "voltage_mv": 1650,
+    "valid": true
   }
 }
 ```
 
-The legacy `/api/web-settings` endpoint retains its `success` / `message` response format.
+Recommended lifecycle states:
 
-### 3.3 WebSocket protocol
+- `stopped` — configured but not running or disabled.
+- `starting` — resources are being acquired and hardware is initialized.
+- `running` — device is operating normally.
+- `stopping` — device is being shut down.
+- `error` — startup, operation or shutdown failed; an error code/message is available.
 
-All WebSocket messages use the envelope:
+If startup fails, keep the desired configuration for diagnosis and retry policy, but report the runtime device as `error`. Do not report a device as running merely because its configuration was saved.
 
-```json
-{
-  "event": "event_name",
-  "data": {}
-}
-```
+## 7. Lifecycle and transactional updates
 
-#### `initial_state`
+All user assignment changes must pass through `PeripheralManager`.
 
-Sent individually after a client connects.
+Target sequence:
 
-- `data.system`: device, firmware version, uptime, Wi-Fi and Reset state.
-- `data.gpio`: `available_count` and `pins`.
-- `data.adc`: `count` and `channels`.
+1. Validate the request and hardware capability.
+2. Check system reservations and conflicts.
+3. Snapshot the previous desired and runtime state.
+4. Stop the old device and release its resources using owner-checked operations.
+5. Start the new device and acquire its resources.
+6. Persist the new desired configuration.
+7. Update the runtime registry.
+8. Publish REST response and WebSocket lifecycle/state notifications.
 
-Each ADC channel contains `gpio`, `channel`, `name`, `raw`, `voltage_mv` and `valid`.
+If startup fails, restore the previous runtime configuration when possible. If restoration also fails, leave the pin safely unclaimed, preserve an explicit error state and return a failure response. The implementation must define persistence ordering so a power loss cannot silently produce a configuration/runtime mismatch. NVS writes should be minimized and configuration updates should be atomic at the document/record level where practical.
 
-#### `gpio_changed`
+Removing an assignment stops the device, releases resources and removes the user configuration. Disabling a device stops it but retains its desired configuration.
 
-Broadcast when the GPIO manager reports a mode or value change. The data includes GPIO state, metadata and `mode_changed` / `value_changed` flags.
+## 8. Current implementation status (baseline)
 
-#### `reset_changed`
+The following describes the code currently in the repository and must not be mistaken for the target design:
 
-Broadcast when External Software Reset is enabled or disabled. The data contains `enabled` and `gpio`. The firmware also sends `gpio_changed` for GPIO0 with updated reservation metadata.
+- `ControllerGpioManager` manages digital GPIO state, polling, callbacks and a boolean runtime reservation array.
+- `ControllerAdcManager` statically assigns GPIO1 / ADC1_CH1 to Potentiometer 1 and GPIO3 / ADC1_CH3 to Potentiometer 2.
+- ADC reserves both pins through `ControllerGpioManager::reservePin()`, samples at 100 ms intervals, averages 16 samples and reports raw and millivolt readings.
+- `ControllerExternalReset` reserves GPIO0 while enabled and persists its enabled state in the `external-reset` Preferences namespace.
+- `ControllerDeepSleep` uses GPIO0 for LOW-level wake-up and reserves it during sleep preparation.
+- The onboard LED test temporarily reserves GPIO8.
+- `WebServerManager` directly receives GPIO and ADC manager references. `WebSocketManager` subscribes separately to GPIO, ADC and Reset callbacks.
+- Existing REST routes include `/api/gpio`, `/api/gpio/{pin}`, `/api/gpio/{pin}/mode`, `/api/gpio/{pin}/value` and `/api/adc`.
+- Existing WebSocket events include `initial_state`, `gpio_changed`, `reset_changed` and `adc_changed`.
 
-#### `adc_changed`
+These current interfaces will be migrated in stages. Existing tested Reset, Deep Sleep, GPIO and ADC behavior must remain operational during the transition.
 
-Broadcast when an ADC channel raw reading changes by at least 8 counts from its last notified value. The data contains `gpio`, `channel`, `name`, `raw`, `voltage_mv` and `valid`.
-
-WebSocket heartbeat uses a 15-second ping interval, a 3-second pong timeout and disconnects after two consecutive failures. The browser client reconnects with increasing delay up to 30 seconds.
-
-WebSocket carries state and notifications, not commands. Clients use REST for GPIO configuration and system commands.
-
-## 4. User interface layer
-
-The embedded settings page is served by `GET /`; the dashboard shell is served by `GET /dashboard` and loads configured external CSS and JavaScript assets.
-
-The frontend uses native JavaScript ES Modules. ADC backend support is implemented; Dashboard ADC presentation remains a separate frontend task.
-
-## 5. Communication flow
+## 9. Target startup sequence
 
 ```text
-Browser
-  ├── HTTP :80
-  │     └── REST API ─────────────────────┐
-  └── WebSocket :81                       ▼
-        ├── initial_state          ESP32 communication services
-        ├── gpio_changed                    │
-        ├── reset_changed                   ▼
-        └── adc_changed          System / GPIO / ADC managers
-                                  ┌──────────┼───────────┐
-                                  │          │           │
-                             GPIO manager  Power      ADC manager
-                                  │       managers     GPIO1 / GPIO3
-                               Pins.h      Reset       ADC1
-                                           Sleep
-                                           LED
+Boot
+  |
+Initialize board metadata and GpioManager
+  |
+Initialize system resource owners / system managers
+  |
+Load and validate versioned peripheral configuration from NVS
+  |
+Initialize PeripheralManager and specialized managers
+  |
+Restore enabled peripheral assignments
+  |
+Start HTTP and WebSocket services
+  |
+Main loop: manager loops + network service loops
 ```
 
-GPIO operations remain inside `ControllerGpioManager`. ADC operations remain inside `ControllerAdcManager`, which reserves its pins through the GPIO manager. HTTP handlers invoke managers or return stored state. WebSocket subscribes to callbacks and broadcasts updates. Board metadata remains centralized in `Pins.h`.
+The exact ordering of Reset and Deep Sleep initialization must ensure GPIO0 cannot be assigned to a user peripheral while a system function owns it. Web services should expose the final startup state, including peripherals that failed to start.
 
-## 6. Implementation and verification status
+## 10. Target Dashboard model
 
-Implemented:
+The UI separates physical pin configuration from connected devices:
 
-- Wi-Fi connection and reconnection, configurable Modem Sleep.
-- HTTP server, REST API and embedded settings page.
-- Dashboard shell and external frontend integration.
-- WebSocket server, heartbeat, per-client initial state and live events.
-- GPIO configuration, digital read/write, callbacks and periodic input polling.
-- Central GPIO metadata and GPIO9 BOOT reservation.
-- GPIO0 External Software Reset and runtime reservation.
-- GPIO8 onboard LED test with temporary reservation.
-- Deep Sleep timer wake-up and GPIO0 LOW wake-up.
-- ADC monitoring on GPIO1 and GPIO3.
-- ADC pin reservation, REST endpoint and WebSocket integration.
+- **GPIO**: all exposed pins, hardware warnings, availability, current assignment and assignment editor.
+- **Peripherals**: configured/active devices, type, name, GPIO or bus, runtime status and device-specific live values.
 
-Verified on the user's ESP32-C3 Super Mini:
+Example Peripherals card:
 
-- Wi-Fi Modem Sleep and reconnection.
-- Onboard LED test and External Software Reset.
-- Deep Sleep timer and GPIO0 button wake-up.
-- ADC readings respond independently to both potentiometers.
-- ADC operates while Wi-Fi is connected.
-- REST and WebSocket ADC integration passed the user's tests.
+```text
+Potentiometer 1
+  Type: ADC
+  GPIO: 1
+  Status: Running
+  Raw: 2048
+  Voltage: 1650 mV
+```
 
-ADC voltage accuracy across the full input range remains to be verified. Additional electrical testing is recommended for external GPIO loads, input wiring and pull-up/pull-down behavior.
+The Peripherals page must be data-driven from the registry/API. Adding PWM, I²C or SPI devices should not require redesigning the page's core device list.
 
-## 7. Security
+## 11. Communication layer
 
-REST and WebSocket currently have no authentication or authorization. Keep the controller on a trusted network until access control is implemented. Only configure trusted external JavaScript sources.
+HTTP server: port 80. WebSocket server: port 81.
 
-## 8. Hardware safety
+Current REST and WebSocket contracts are documented as implemented in the repository. The following are target additions and are not yet implemented:
 
-- ESP32-C3 GPIO uses 3.3 V logic; never apply 5 V directly.
-- Use suitable level shifters or voltage dividers for external signals.
-- Use appropriate drivers for relays, motors and other high-current loads.
-- Avoid external circuits that alter strapping pin levels during reset.
-- GPIO9 is reserved for BOOT; GPIO0 is used by Reset and Deep Sleep; GPIO8 is a strapping pin and may connect to an onboard LED.
-- Check `Pins.h` metadata before connecting external circuits.
+- Read complete GPIO assignment configuration.
+- Create/update/delete a GPIO assignment through `PeripheralManager`.
+- Read the peripheral registry.
+- Publish peripheral lifecycle and value changes.
 
-## 9. Development principles
+Target WebSocket event names (subject to final API implementation):
 
-- Keep hardware operations inside the relevant manager modules.
+- `peripheral_added`
+- `peripheral_removed`
+- `peripheral_changed`
+- `peripheral_value_changed`
+- `gpio_changed` for physical pin availability/metadata changes
+
+WebSocket carries notifications, not commands. Clients use REST for configuration changes.
+
+## 12. Development and safety principles
+
+- Keep hardware operations inside specialized managers.
 - Keep board pin metadata centralized in `Pins.h`.
-- Use shared JSON helpers for REST and WebSocket data.
-- Preserve endpoint-specific REST response contracts.
-- Use REST for commands and requested data; use WebSocket for initial state and live notifications.
-- Verify electrical behavior before relying on a hardware feature.
+- Route all resource ownership through `GpioManager`.
+- Route all user peripheral lifecycle operations through `PeripheralManager`.
+- Keep desired configuration separate from runtime state.
+- Keep NVS access in the configuration store and system-specific stores; avoid duplicate configuration authorities.
+- Preserve current REST compatibility while migrating clients.
+- Validate all assignments against board capabilities and active system resources.
+- Never apply 5 V directly to ESP32-C3 GPIO or ADC pins.
+- Use suitable drivers for relays, motors and other high-current loads.
+- Keep the controller on a trusted network until authentication and authorization are implemented.
