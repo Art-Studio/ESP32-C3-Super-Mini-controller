@@ -10,7 +10,7 @@
 #include "../config/Pins.h"
 #include "PeripheralConfig.h"
 
-#define PERIPHERAL_CONFIG_NAMESPACE "peripheral-config"
+#define PERIPHERAL_CONFIG_NAMESPACE "devices-cfg"
 #define PERIPHERAL_CONFIG_VERSION_KEY "version"
 #define PERIPHERAL_CONFIG_DATA_KEY "config"
 #define PERIPHERAL_CONFIG_JSON_MAX_LENGTH 3072
