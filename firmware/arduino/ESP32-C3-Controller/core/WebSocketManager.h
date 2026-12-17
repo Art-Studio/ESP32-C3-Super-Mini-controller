@@ -162,6 +162,13 @@ private:
                 );
                 break;
 
+            case WStype_ERROR:
+                Serial.printf(
+                    "[WS] Client %u error\n",
+                    clientNum
+                );
+                break;
+
             default:
                 break;
         }

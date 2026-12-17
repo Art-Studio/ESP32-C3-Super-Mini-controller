@@ -45,14 +45,18 @@ export function connectWebSocket({ onMessage, onStatus } = {}) {
             }
         });
 
-        socket.addEventListener('close', () => {
-            console.warn('[WebSocket] Disconnected');
+        socket.addEventListener('close', event => {
+            console.warn('[WebSocket] Disconnected:', {
+                code: event.code,
+                reason: event.reason,
+                wasClean: event.wasClean
+            });
+
             scheduleReconnect();
         });
 
         socket.addEventListener('error', error => {
             console.error('[WebSocket] Error:', error);
-            socket.close();
         });
     }
 
