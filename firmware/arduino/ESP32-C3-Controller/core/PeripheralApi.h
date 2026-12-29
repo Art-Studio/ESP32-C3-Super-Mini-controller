@@ -179,14 +179,12 @@ private:
         }
     }
 
-    void appendRuntime(JsonVariant target, uint8_t gpio) const {
+    void appendRuntime(JsonObject runtime, uint8_t gpio) const {
         PeripheralRuntimeState state;
         if (!peripheralManager->getDeviceState(gpio, state)) {
-            target.set(nullptr);
             return;
         }
 
-        JsonObject runtime = target.to<JsonObject>();
         runtime["id"] = state.id;
         runtime["gpio"] = state.gpio;
         runtime["type"] = peripheralTypeToString(state.type);
@@ -219,7 +217,7 @@ private:
         target["id"] = id;
         target["gpio"] = assignment.gpio;
         appendAssignment(target["assignment"].to<JsonObject>(), assignment);
-        appendRuntime(target["runtime"], assignment.gpio);
+        appendRuntime(target["runtime"].to<JsonObject>(), assignment.gpio);
     }
 
     void sendPeripheralList() {
@@ -470,7 +468,7 @@ private:
         } else {
             response["assignment"] = nullptr;
         }
-        appendRuntime(response["runtime"], gpio);
+        appendRuntime(response["runtime"].to<JsonObject>(), gpio);
         ControllerJson::sendDocument(*server, status, response);
     }
 };
