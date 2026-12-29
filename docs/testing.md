@@ -240,3 +240,33 @@ The updated external Dashboard is designed to exercise the generic peripheral RE
    confirmation.
 9. Confirm `/api/gpio` and `/api/peripherals` still return successful responses
    and live peripheral WebSocket updates appear in the GPIO view.
+
+
+## GPIO Runtime — Phase 2 verification
+
+### ADC
+- [ ] Existing GPIO1 and GPIO3 ADC readings remain live in their GPIO cards.
+- [ ] Rotate each potentiometer and confirm RAW/VOLTAGE update independently.
+
+### Digital output
+- [ ] Attach an OUTPUT assignment to a safe, available GPIO with an LED and
+      current-limiting resistor.
+- [ ] Confirm the card shows LOW/HIGH controls only after runtime status is
+      `running`.
+- [ ] Click HIGH and LOW and verify the physical output with the LED or meter.
+- [ ] Confirm `PUT /api/peripherals/gpio-{gpio}/value` returns success and the
+      runtime value changes.
+- [ ] Disable the assignment and confirm output controls disappear.
+
+### Digital input
+- [ ] Attach INPUT, INPUT_PULLUP or INPUT_PULLDOWN to a suitable test GPIO.
+- [ ] Confirm the card reports the actual HIGH/LOW state.
+- [ ] Change the physical input and confirm the card updates without reload.
+- [ ] Confirm WebSocket `peripheral_value_changed` is emitted only on state
+      changes, not continuously while the input is stable.
+
+### Ownership safety
+- [ ] Confirm output writes to an unassigned GPIO are rejected.
+- [ ] Confirm output writes to ADC or INPUT assignments are rejected.
+- [ ] Confirm disabled or stopped OUTPUT assignments cannot be controlled.
+- [ ] Confirm existing Reset, Deep Sleep and ADC behavior remains operational.

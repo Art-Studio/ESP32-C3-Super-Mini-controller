@@ -1,4 +1,4 @@
-import { setPeripheralAssignment, deletePeripheralAssignment } from '../api.js';
+import { setPeripheralAssignment, deletePeripheralAssignment, setPeripheralValue } from '../api.js';
 
 const ADC_CAPABLE_GPIOS = new Set([0, 1, 2, 3, 4, 5]);
 const TYPES = [
@@ -167,15 +167,16 @@ function createAssignmentForm(pin, assignment, onMutation) {
         preview.replaceChildren();
         const p = document.createElement('p');
         p.className = 'peripheral-no-value';
+        const type = typeSelect.value;
         const labels = {
-            INPUT: 'Digital input · runtime state will appear after attaching.',
-            INPUT_PULLUP: 'Digital input with internal pull-up.',
-            INPUT_PULLDOWN: 'Digital input with internal pull-down.',
-            OUTPUT: 'Digital output · runtime control is not part of this UI stage.',
+            INPUT: 'Digital input · live state is read from the GPIO.',
+            INPUT_PULLUP: 'Digital input with internal pull-up · live state is read from the GPIO.',
+            INPUT_PULLDOWN: 'Digital input with internal pull-down · live state is read from the GPIO.',
+            OUTPUT: 'Digital output · LOW/HIGH controls become available after attaching.',
             ADC: 'Analog input · live ADC readings appear after attaching.',
             PWM: 'PWM output · executor is not implemented yet.'
         };
-        p.textContent = labels[typeSelect.value] || 'Preview only.';
+        p.textContent = labels[type] || 'Preview only.';
         preview.append(p);
     };
     typeSelect.addEventListener('change', updatePreview);
@@ -246,21 +247,69 @@ function appendRuntime(card, assignment, runtime) {
             meter.append(fill);
             panel.append(meter);
         }
+    } else if (type === 'OUTPUT') {
+        appendMetric(panel, 'OUTPUT', runtime.value_valid ? (runtime.value ? 'HIGH' : 'LOW') : 'Unknown');
+        if (assignment.enabled !== false && runtime.status === 'running') {
+            const controls = document.createElement('div');
+            controls.className = 'assignment-actions gpio-output-controls';
+            [false, true].forEach(value => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = `action-button ${value ? 'primary-button' : ''}`;
+                button.textContent = value ? 'HIGH' : 'LOW';
+                button.disabled = runtime.value_valid && Boolean(runtime.value) === value;
+                button.addEventListener('click', async () => {
+                    controls.querySelectorAll('button').forEach(item => item.disabled = true);
+                    try {
+                        await setPeripheralValue(`gpio-${assignment.gpio}`, value);
+                        await refreshCardRuntime(card, assignment.gpio);
+                    } catch (error) {
+                        showRuntimeError(panel, error.message);
+                    } finally {
+                        controls.querySelectorAll('button').forEach(item => item.disabled = false);
+                    }
+                });
+                controls.append(button);
+            });
+            panel.append(controls);
+        }
+    } else if (['INPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN'].includes(type)) {
+        appendMetric(panel, 'INPUT', runtime.value_valid ? (runtime.value ? 'HIGH' : 'LOW') : 'Waiting…');
+        const hint = document.createElement('p');
+        hint.className = 'peripheral-no-value';
+        hint.textContent = 'Live input state · updated automatically.';
+        panel.append(hint);
     } else {
         const p = document.createElement('p');
         p.className = 'peripheral-no-value';
-        p.textContent = runtime.value_valid
-            ? `Current value: ${runtime.value ? 'HIGH' : 'LOW'}`
-            : `Runtime status: ${runtime.status || 'waiting'}`;
+        p.textContent = `Runtime status: ${runtime.status || 'waiting'}`;
         panel.append(p);
     }
     if (runtime.status === 'error') {
-        const error = document.createElement('p');
-        error.className = 'peripheral-error';
-        error.textContent = runtime.error_message || runtime.error_code || 'Peripheral runtime error';
-        panel.append(error);
+        showRuntimeError(panel, runtime.error_message || runtime.error_code || 'Peripheral runtime error');
     }
     card.append(panel);
+}
+
+async function refreshCardRuntime(card, gpio) {
+    // The normal WebSocket value event refreshes the card. A short REST snapshot
+    // fallback keeps the button feedback deterministic if the event is delayed.
+    const response = await fetch('/api/peripherals', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const device = data.devices?.find(item => Number(item.gpio) === Number(gpio));
+    if (!device) throw new Error('Peripheral runtime snapshot is unavailable.');
+    const panel = card.querySelector('.peripheral-values');
+    if (!panel) return;
+    panel.remove();
+    appendRuntime(card, device.assignment, device.runtime || {});
+}
+
+function showRuntimeError(panel, message) {
+    const error = document.createElement('p');
+    error.className = 'peripheral-error';
+    error.textContent = message;
+    panel.append(error);
 }
 
 function appendMetric(container, label, value) {

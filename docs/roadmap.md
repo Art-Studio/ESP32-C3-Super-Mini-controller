@@ -207,3 +207,12 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] Keep edits local until explicit Attach/Save.
 - [x] Warn before navigating away with unsaved GPIO edits.
 - [ ] Verify on-device UI behavior and API request timing before starting Runtime phase.
+
+
+### GPIO Dashboard Runtime — Phase 2
+
+- [x] Render ADC raw/voltage telemetry in GPIO cards.
+- [x] Add owner-checked OUTPUT LOW/HIGH runtime control.
+- [x] Add owner-checked INPUT / INPUT_PULLUP / INPUT_PULLDOWN live sampling.
+- [x] Publish digital value changes through the existing peripheral WebSocket event.
+- [ ] Verify output control and input sampling on the physical board.

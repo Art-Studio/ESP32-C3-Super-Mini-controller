@@ -85,8 +85,12 @@ public:
                 updateEnabled(gpio);
                 return true;
             }
+            if (action == "value" && webServer.method() == HTTP_PUT) {
+                updateDigitalValue(gpio);
+                return true;
+            }
 
-            if (action.length() == 0 || action == "enabled") {
+            if (action.length() == 0 || action == "enabled" || action == "value") {
                 sendError(405, "METHOD_NOT_ALLOWED",
                           "Method not allowed for this peripheral endpoint.");
             } else {
@@ -414,6 +418,41 @@ private:
                 sendError(500, "PERIPHERAL_UPDATE_FAILED",
                           "Peripheral enabled state could not be updated or saved.");
             }
+            return;
+        }
+        sendAssignmentResult(gpio, 200);
+    }
+
+
+    void updateDigitalValue(uint8_t gpio) {
+        const int index = findAssignment(gpio);
+        if (index < 0) {
+            sendError(404, "PERIPHERAL_NOT_FOUND",
+                      "No peripheral assignment exists for this ID.");
+            return;
+        }
+        const PeripheralAssignment& assignment =
+            peripheralManager->getDesiredConfig().assignments[index];
+        if (assignment.type != PeripheralType::DIGITAL_OUTPUT) {
+            sendError(409, "PERIPHERAL_NOT_OUTPUT",
+                      "Runtime value can only be changed for OUTPUT peripherals.");
+            return;
+        }
+
+        JsonDocument request;
+        const DeserializationError parseError =
+            deserializeJson(request, server->arg("plain"));
+        if (parseError || !request.is<JsonObject>() ||
+            !request["value"].is<bool>()) {
+            sendError(400, "INVALID_JSON",
+                      "Expected JSON object with boolean value.");
+            return;
+        }
+
+        if (!peripheralManager->setDigitalOutput(
+                gpio, request["value"].as<bool>())) {
+            sendError(409, "GPIO_WRITE_FAILED",
+                      "Output is disabled, not running, or no longer owned by this peripheral.");
             return;
         }
         sendAssignmentResult(gpio, 200);

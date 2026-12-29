@@ -320,3 +320,22 @@ The browser warns before leaving with unsaved form edits. Runtime values are
 shown inside the corresponding GPIO card when the peripheral snapshot provides
 them. This UI phase does not add output-value controls or change firmware
 ownership/runtime behavior.
+
+
+## GPIO Dashboard Runtime — Phase 2
+
+The GPIO cards now render the runtime state for the supported digital and
+analog assignments. ADC cards show raw and millivolt readings. INPUT,
+INPUT_PULLUP and INPUT_PULLDOWN cards show the live HIGH/LOW state. OUTPUT
+cards expose LOW/HIGH controls only while the assignment is enabled and its
+runtime state is `running`.
+
+Digital output commands use `PUT /api/peripherals/gpio-{gpio}/value` with
+`{ "value": true|false }`. The PeripheralManager performs the write through
+`GpioManager::writePinOwned` using the exact `PERIPHERAL` owner and per-GPIO
+owner ID. The legacy unowned GPIO write API is not used.
+
+Digital input state is sampled by PeripheralManager through
+`GpioManager::readPinOwned` at a 50 ms interval. Value-change notifications
+are published only when the state changes. ADC sampling and telemetry remain
+owned by AdcManager and are mirrored into the same card runtime model.

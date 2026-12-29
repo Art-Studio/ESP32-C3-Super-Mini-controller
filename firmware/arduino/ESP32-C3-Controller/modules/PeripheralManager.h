@@ -233,7 +233,55 @@ public:
         return true;
     }
 
-    void loop() {}
+    bool setDigitalOutput(uint8_t gpio, bool value) {
+        if (!ready()) return false;
+        const int index = desiredConfig.findByGpio(gpio);
+        if (index < 0) return false;
+        const PeripheralAssignment& assignment = desiredConfig.assignments[index];
+        if (!assignment.enabled || assignment.type != PeripheralType::DIGITAL_OUTPUT)
+            return false;
+
+        const uint16_t ownerId = ownerIdFor(gpio);
+        if (!gpioManager->writePinOwned(gpio, value, GpioOwner::PERIPHERAL, ownerId))
+            return false;
+
+        PeripheralRuntimeState runtime;
+        if (!registry.getByGpio(gpio, runtime)) fillState(assignment, runtime);
+        const bool changed = !runtime.valueValid || runtime.value != (value ? HIGH : LOW);
+        runtime.status = PeripheralLifecycle::RUNNING;
+        runtime.valueValid = true;
+        runtime.value = value ? HIGH : LOW;
+        registry.upsert(runtime);
+        if (changed) notify(PeripheralEventType::VALUE_CHANGED, assignment, runtime);
+        return true;
+    }
+
+    void loop() {
+        if (!ready()) return;
+        const unsigned long now = millis();
+        if (now - lastDigitalPoll < DIGITAL_POLL_INTERVAL_MS) return;
+        lastDigitalPoll = now;
+
+        for (size_t i = 0; i < desiredConfig.count; ++i) {
+            const PeripheralAssignment& assignment = desiredConfig.assignments[i];
+            if (!assignment.enabled ||
+                (assignment.type != PeripheralType::DIGITAL_INPUT &&
+                 assignment.type != PeripheralType::DIGITAL_INPUT_PULLUP &&
+                 assignment.type != PeripheralType::DIGITAL_INPUT_PULLDOWN)) continue;
+
+            uint8_t value = LOW;
+            if (!gpioManager->readPinOwned(assignment.gpio, value,
+                    GpioOwner::PERIPHERAL, ownerIdFor(assignment.gpio))) continue;
+            PeripheralRuntimeState runtime;
+            if (!registry.getByGpio(assignment.gpio, runtime)) fillState(assignment, runtime);
+            const bool changed = !runtime.valueValid || runtime.value != value;
+            runtime.status = PeripheralLifecycle::RUNNING;
+            runtime.valueValid = true;
+            runtime.value = value;
+            registry.upsert(runtime);
+            if (changed) notify(PeripheralEventType::VALUE_CHANGED, assignment, runtime);
+        }
+    }
 
     bool getDeviceState(const char* id, PeripheralRuntimeState& state) const {
         return registry.getById(id, state);
@@ -251,6 +299,8 @@ private:
     ControllerPeripheralRegistry registry;
     PeripheralConfig desiredConfig;
     bool initialized = false;
+    unsigned long lastDigitalPoll = 0;
+    static constexpr unsigned long DIGITAL_POLL_INTERVAL_MS = 50;
     PeripheralChangeCallback changeCallback = nullptr;
     void* changeCallbackContext = nullptr;
 
@@ -457,6 +507,16 @@ private:
         }
 
         state.status = PeripheralLifecycle::RUNNING;
+        if (a.type == PeripheralType::DIGITAL_OUTPUT ||
+            a.type == PeripheralType::DIGITAL_INPUT ||
+            a.type == PeripheralType::DIGITAL_INPUT_PULLUP ||
+            a.type == PeripheralType::DIGITAL_INPUT_PULLDOWN) {
+            uint8_t value = LOW;
+            if (gpioManager->readPinOwned(a.gpio, value, GpioOwner::PERIPHERAL, ownerId)) {
+                state.valueValid = true;
+                state.value = value;
+            }
+        }
         registry.upsert(state);
         Serial.printf("[PeripheralManager] %s started on GPIO%u.\n",
             state.id, a.gpio);
