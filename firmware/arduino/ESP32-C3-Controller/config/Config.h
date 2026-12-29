@@ -23,10 +23,10 @@
 #define WEB_SETTINGS_NAMESPACE "web-ui"
 
 #define DASHBOARD_DEFAULT_CSS_URL \
-    "https://cdn.jsdelivr.net/gh/Art-Studio/ESP32-C3-Super-Mini-controller@latest/web/web.css"
+    "https://art-studio.github.io/ESP32-C3-Super-Mini-controller/web/web.css"
 
 #define DASHBOARD_DEFAULT_JS_URL \
-    "https://cdn.jsdelivr.net/gh/Art-Studio/ESP32-C3-Super-Mini-controller@latest/web/web.js"
+    "https://art-studio.github.io/ESP32-C3-Super-Mini-controller/web/web.js"
 
 #define DASHBOARD_MAX_URL_LENGTH 255
 
