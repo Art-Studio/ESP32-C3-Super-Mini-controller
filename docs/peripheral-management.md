@@ -322,6 +322,16 @@ them. This UI phase does not add output-value controls or change firmware
 ownership/runtime behavior.
 
 
+## ESP32-C3 stack safety for assignment updates
+
+`PeripheralConfig` contains a fixed array sized for every exposed board pin. It is
+therefore a multi-kilobyte object and must not be copied into nested HTTP-handler
+stack frames. `ControllerPeripheralManager` keeps candidate and rollback snapshots
+as manager-owned scratch members and reuses them for apply, remove and enable
+operations. Validation of an update skips the GPIO being replaced without creating
+a temporary filtered configuration. This avoids exhausting the Arduino `loopTask`
+stack while handling `PUT /api/gpio/{gpio}/assignment`.
+
 ## GPIO Dashboard Runtime — Phase 2
 
 The GPIO cards now render the runtime state for the supported digital and

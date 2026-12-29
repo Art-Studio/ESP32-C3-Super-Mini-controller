@@ -84,32 +84,33 @@ public:
         if (config.schemaVersion != PERIPHERAL_CONFIG_SCHEMA_VERSION ||
             config.count > PERIPHERAL_MAX_ASSIGNMENTS) return false;
 
-        PeripheralConfig candidate;
-        candidate.clear();
+        // Keep large configuration snapshots in manager storage, not on the
+        // ESP32 loopTask stack (HTTP handlers run on that task).
+        candidateScratch.clear();
         for (size_t i = 0; i < config.count; ++i) {
-            if (!isValidAssignment(config.assignments[i], candidate)) return false;
-            candidate.assignments[candidate.count++] = config.assignments[i];
+            if (!isValidAssignment(config.assignments[i], candidateScratch)) return false;
+            candidateScratch.assignments[candidateScratch.count++] = config.assignments[i];
         }
 
-        const PeripheralConfig previousConfig = desiredConfig;
-        for (size_t i = 0; i < previousConfig.count; ++i) {
-            if (!stopAssignment(previousConfig.assignments[i])) {
+        previousScratch = desiredConfig;
+        for (size_t i = 0; i < previousScratch.count; ++i) {
+            if (!stopAssignment(previousScratch.assignments[i])) {
                 for (size_t j = 0; j < i; ++j)
-                    if (previousConfig.assignments[j].enabled)
-                        startAssignment(previousConfig.assignments[j]);
+                    if (previousScratch.assignments[j].enabled)
+                        startAssignment(previousScratch.assignments[j]);
                 return false;
             }
         }
 
-        if (!configStore->save(candidate)) {
+        if (!configStore->save(candidateScratch)) {
             Serial.println("[PeripheralManager] Configuration persistence failed.");
-            for (size_t i = 0; i < previousConfig.count; ++i)
-                if (previousConfig.assignments[i].enabled)
-                    startAssignment(previousConfig.assignments[i]);
+            for (size_t i = 0; i < previousScratch.count; ++i)
+                if (previousScratch.assignments[i].enabled)
+                    startAssignment(previousScratch.assignments[i]);
             return false;
         }
 
-        desiredConfig = candidate;
+        desiredConfig = candidateScratch;
         registry.clear();
         for (size_t i = 0; i < desiredConfig.count; ++i) {
             const PeripheralAssignment& assignment = desiredConfig.assignments[i];
@@ -119,21 +120,21 @@ public:
 
         // Publish only the final, persisted configuration (never intermediate
         // STOPPING/STARTING states) to notification consumers.
-        for (size_t i = 0; i < previousConfig.count; ++i) {
-            const PeripheralAssignment& previous = previousConfig.assignments[i];
-            if (candidate.findByGpio(previous.gpio) < 0) {
+        for (size_t i = 0; i < previousScratch.count; ++i) {
+            const PeripheralAssignment& previous = previousScratch.assignments[i];
+            if (candidateScratch.findByGpio(previous.gpio) < 0) {
                 PeripheralRuntimeState runtime;
                 fillState(previous, runtime);
                 runtime.status = PeripheralLifecycle::STOPPED;
                 notify(PeripheralEventType::REMOVED, previous, runtime);
             }
         }
-        for (size_t i = 0; i < candidate.count; ++i) {
-            const PeripheralAssignment& current = candidate.assignments[i];
-            const int previousIndex = previousConfig.findByGpio(current.gpio);
+        for (size_t i = 0; i < candidateScratch.count; ++i) {
+            const PeripheralAssignment& current = candidateScratch.assignments[i];
+            const int previousIndex = previousScratch.findByGpio(current.gpio);
             if (previousIndex < 0) {
                 notifyCurrent(PeripheralEventType::ADDED, current);
-            } else if (assignmentChanged(previousConfig.assignments[previousIndex], current)) {
+            } else if (assignmentChanged(previousScratch.assignments[previousIndex], current)) {
                 notifyCurrent(PeripheralEventType::CHANGED, current);
             }
         }
@@ -142,16 +143,16 @@ public:
 
     bool applyAssignment(const PeripheralAssignment& assignment) {
         if (!ready()) return false;
-        PeripheralConfig candidate = desiredConfig;
-        const int oldIndex = candidate.findByGpio(assignment.gpio);
-        if (oldIndex >= 0) candidate.assignments[oldIndex] = assignment;
-        else {
-            if (candidate.count >= PERIPHERAL_MAX_ASSIGNMENTS) return false;
-            candidate.assignments[candidate.count++] = assignment;
-        }
-        if (!isValidAssignment(assignment,
-                               configWithoutGpio(desiredConfig, assignment.gpio)))
+        const int oldIndex = desiredConfig.findByGpio(assignment.gpio);
+        if (!isValidAssignment(assignment, desiredConfig, assignment.gpio))
             return false;
+
+        candidateScratch = desiredConfig;
+        if (oldIndex >= 0) candidateScratch.assignments[oldIndex] = assignment;
+        else {
+            if (candidateScratch.count >= PERIPHERAL_MAX_ASSIGNMENTS) return false;
+            candidateScratch.assignments[candidateScratch.count++] = assignment;
+        }
 
         PeripheralAssignment previous;
         const bool hadPrevious = oldIndex >= 0;
@@ -165,13 +166,13 @@ public:
         }
         if (!assignment.enabled) setStoppedState(assignment);
 
-        if (!configStore->save(candidate)) {
+        if (!configStore->save(candidateScratch)) {
             stopAssignment(assignment);
             if (hadPrevious) startAssignment(previous);
             else registry.remove(assignment.gpio);
             return false;
         }
-        desiredConfig = candidate;
+        desiredConfig = candidateScratch;
         notifyCurrent(hadPrevious ? PeripheralEventType::CHANGED : PeripheralEventType::ADDED,
                       assignment);
         return true;
@@ -184,18 +185,18 @@ public:
         const PeripheralAssignment previous = desiredConfig.assignments[index];
         if (!stopAssignment(previous)) return false;
 
-        PeripheralConfig candidate = desiredConfig;
-        for (size_t i = static_cast<size_t>(index); i + 1 < candidate.count; ++i)
-            candidate.assignments[i] = candidate.assignments[i + 1];
-        --candidate.count;
-        memset(&candidate.assignments[candidate.count], 0,
-               sizeof(candidate.assignments[candidate.count]));
+        candidateScratch = desiredConfig;
+        for (size_t i = static_cast<size_t>(index); i + 1 < candidateScratch.count; ++i)
+            candidateScratch.assignments[i] = candidateScratch.assignments[i + 1];
+        --candidateScratch.count;
+        memset(&candidateScratch.assignments[candidateScratch.count], 0,
+               sizeof(candidateScratch.assignments[candidateScratch.count]));
 
-        if (!configStore->save(candidate)) {
+        if (!configStore->save(candidateScratch)) {
             if (previous.enabled) startAssignment(previous);
             return false;
         }
-        desiredConfig = candidate;
+        desiredConfig = candidateScratch;
         registry.remove(gpio);
         PeripheralRuntimeState removedRuntime;
         fillState(previous, removedRuntime);
@@ -220,15 +221,15 @@ public:
         }
         if (!enabled) setStoppedState(updated);
 
-        PeripheralConfig candidate = desiredConfig;
-        candidate.assignments[index] = updated;
-        if (!configStore->save(candidate)) {
+        candidateScratch = desiredConfig;
+        candidateScratch.assignments[index] = updated;
+        if (!configStore->save(candidateScratch)) {
             if (enabled) stopAssignment(updated);
             if (previous.enabled) startAssignment(previous);
             else setStoppedState(previous);
             return false;
         }
-        desiredConfig = candidate;
+        desiredConfig = candidateScratch;
         notifyCurrent(PeripheralEventType::CHANGED, updated);
         return true;
     }
@@ -298,6 +299,10 @@ private:
     ControllerPeripheralConfigStore* configStore = nullptr;
     ControllerPeripheralRegistry registry;
     PeripheralConfig desiredConfig;
+    // Scratch snapshots live in the manager object to avoid multi-kilobyte
+    // PeripheralConfig temporaries on the ESP32 loopTask stack.
+    PeripheralConfig candidateScratch;
+    PeripheralConfig previousScratch;
     bool initialized = false;
     unsigned long lastDigitalPoll = 0;
     static constexpr unsigned long DIGITAL_POLL_INTERVAL_MS = 50;
@@ -394,9 +399,13 @@ private:
     }
 
     bool isValidAssignment(const PeripheralAssignment& a,
-                           const PeripheralConfig& existing) const {
-        if (!isBoardPinExposed(a.gpio) || isPinReserved(a.gpio) ||
-            existing.findByGpio(a.gpio) >= 0) return false;
+                           const PeripheralConfig& existing,
+                           int ignoredGpio = -1) const {
+        if (!isBoardPinExposed(a.gpio) || isPinReserved(a.gpio)) return false;
+        for (size_t i = 0; i < existing.count; ++i) {
+            if (static_cast<int>(existing.assignments[i].gpio) == ignoredGpio) continue;
+            if (existing.assignments[i].gpio == a.gpio) return false;
+        }
         const size_t nameLength = strnlen(a.name, sizeof(a.name));
         if (nameLength == 0 || nameLength > PERIPHERAL_NAME_MAX_LENGTH)
             return false;
@@ -411,16 +420,6 @@ private:
             default:
                 return false;
         }
-    }
-
-    PeripheralConfig configWithoutGpio(const PeripheralConfig& source,
-                                       uint8_t gpio) const {
-        PeripheralConfig result;
-        result.clear();
-        for (size_t i = 0; i < source.count; ++i)
-            if (source.assignments[i].gpio != gpio)
-                result.assignments[result.count++] = source.assignments[i];
-        return result;
     }
 
     GpioMode toGpioMode(PeripheralType type) const {

@@ -248,6 +248,15 @@ The updated external Dashboard is designed to exercise the generic peripheral RE
 - [ ] Existing GPIO1 and GPIO3 ADC readings remain live in their GPIO cards.
 - [ ] Rotate each potentiometer and confirm RAW/VOLTAGE update independently.
 
+### Assignment stability / stack regression
+- [ ] Attach an OUTPUT assignment to an available GPIO (for example GPIO10).
+- [ ] Confirm the PUT request returns HTTP 200 with assignment and runtime data.
+- [ ] Confirm the ESP32 does not reboot and Serial Monitor shows no
+      `Stack protection fault` / `Guru Meditation Error`.
+- [ ] Read `/api/system` immediately after Attach and confirm uptime continues
+      increasing rather than restarting.
+- [ ] Repeat an assignment update, disable and detach; confirm no reset occurs.
+
 ### Digital output
 - [ ] Attach an OUTPUT assignment to a safe, available GPIO with an LED and
       current-limiting resistor.
