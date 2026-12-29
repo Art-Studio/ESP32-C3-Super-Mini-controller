@@ -8,7 +8,7 @@ import {
     updateResetStatus,
     completeRestart
 } from './modules/system.js';
-import { renderGpio, updateGpioPin } from './modules/gpio.js';
+import { renderGpio } from './modules/gpio.js';
 import { renderNetwork } from './modules/network.js';
 import { renderAbout } from './modules/about.js';
 
