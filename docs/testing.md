@@ -220,3 +220,23 @@ The updated external Dashboard is designed to exercise the generic peripheral RE
 - [ ] Confirm `reset_changed` continues to update the System view.
 - [ ] Confirm legacy `adc_changed` is still accepted as a fallback while the generic ADC card is updated by `peripheral_value_changed`.
 - [ ] Confirm the Dashboard does not issue periodic GPIO/peripheral polling; REST snapshots are used on startup/reconnect and after assignment mutations, while live state uses WebSocket.
+
+
+## GPIO Dashboard UI — Phase 1 verification
+
+1. Open the dashboard and confirm the navigation contains System, GPIO,
+   Network, and About; there is no separate Peripherals tab.
+2. Open GPIO and confirm each pin card shows `USED`, `AVAILABLE`, or
+   `RESERVED` and, where applicable, the assigned device and runtime values.
+3. On an AVAILABLE pin, change type/name/enabled state. Confirm the preview
+   changes immediately and the browser Network panel shows no assignment
+   request until **Attach** is clicked.
+4. On a USED pin, edit the fields. Confirm no request is sent until **Save**.
+5. Confirm a successful Attach/Save refreshes the assignment/runtime display.
+6. Confirm a failed request leaves the edited values visible and shows an error.
+7. Try switching tabs or reloading with an edited form; confirm the unsaved
+   changes warning appears.
+8. Confirm Detach asks for confirmation and removes the assignment only after
+   confirmation.
+9. Confirm `/api/gpio` and `/api/peripherals` still return successful responses
+   and live peripheral WebSocket updates appear in the GPIO view.

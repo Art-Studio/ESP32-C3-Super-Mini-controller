@@ -1,151 +1,92 @@
-import {
-    setPeripheralAssignment,
-    deletePeripheralAssignment
-} from '../api.js';
+import { setPeripheralAssignment, deletePeripheralAssignment } from '../api.js';
 
 const ADC_CAPABLE_GPIOS = new Set([0, 1, 2, 3, 4, 5]);
-
 const TYPES = [
-    ['INPUT', 'Digital input'],
-    ['OUTPUT', 'Digital output'],
-    ['INPUT_PULLUP', 'Input · Pull-up'],
-    ['INPUT_PULLDOWN', 'Input · Pull-down'],
-    ['ADC', 'Analog input (ADC)'],
-    ['PWM', 'PWM output']
+    ['INPUT', 'INPUT'], ['OUTPUT', 'OUTPUT'],
+    ['INPUT_PULLUP', 'INPUT_PULLUP'], ['INPUT_PULLDOWN', 'INPUT_PULLDOWN'],
+    ['ADC', 'Analog (ADC)'], ['PWM', 'PWM']
 ];
 
-export function renderGpio(container, pins, onMutation = null) {
+export function renderGpio(container, pins, onMutation = null, devices = [], activity = [], eventCounts = {}) {
     if (!Array.isArray(pins)) return;
-
     container.replaceChildren();
 
     const heading = document.createElement('div');
     heading.className = 'section-heading';
-
     const title = document.createElement('div');
-    const headingTitle = document.createElement('h2');
-    headingTitle.textContent = 'GPIO Assignment';
-
+    const h2 = document.createElement('h2');
+    h2.textContent = 'GPIO';
     const description = document.createElement('p');
     description.className = 'section-description';
-    description.textContent =
-        'Physical pins, hardware capabilities, resource ownership and peripheral assignments';
-
-    title.append(headingTitle, description);
-
+    description.textContent = 'Pin assignment, configuration and live peripheral runtime';
+    title.append(h2, description);
     const count = document.createElement('span');
     count.className = 'pin-count';
     count.textContent = `${pins.length} PINS`;
     heading.append(title, count);
 
-    const note = document.createElement('div');
-    note.className = 'gpio-page-note';
-    note.textContent =
-        'Choose an available pin to assign a device. Hardware warnings are shown separately from active resource reservations.';
-
     const grid = document.createElement('div');
     grid.className = 'gpio-grid';
+    pins.forEach(pin => {
+        const device = devices.find(item => Number(item.gpio ?? item.assignment?.gpio) === Number(pin.gpio));
+        grid.appendChild(createPinCard(pin, device, onMutation));
+    });
+    container.append(heading, grid);
 
-    pins.forEach(pin => grid.appendChild(createPinCard(pin, container, onMutation)));
-    container.append(heading, note, grid);
+    if (activity.length || Object.keys(eventCounts).length) {
+        const monitor = document.createElement('section');
+        monitor.className = 'event-monitor card';
+        const h3 = document.createElement('h3');
+        h3.textContent = 'Live peripheral events';
+        const counters = document.createElement('div');
+        counters.className = 'event-counters';
+        ['peripheral_added','peripheral_removed','peripheral_changed','peripheral_value_changed'].forEach(type => {
+            const chip = document.createElement('span');
+            chip.className = 'event-counter';
+            chip.textContent = `${eventCounts[type] || 0} · ${type}`;
+            counters.append(chip);
+        });
+        const log = document.createElement('ol');
+        log.className = 'event-log';
+        activity.forEach(item => {
+            const li = document.createElement('li');
+            li.className = 'event-log-row';
+            li.textContent = `${item.time || ''} · ${item.event || ''} · ${item.detail || ''}`;
+            log.append(li);
+        });
+        monitor.append(h3, counters, log);
+        container.append(monitor);
+    }
 }
 
-export function updateGpioPin(container, pin, onMutation = null) {
-    if (!pin || pin.gpio == null) return;
-
-    const grid = container.querySelector('.gpio-grid');
-    if (!grid) return;
-
+function createPinCard(pin, device, onMutation) {
     const gpio = Number(pin.gpio);
-    const existing = [...grid.children].find(
-        card => Number(card.dataset.gpio) === gpio
-    );
-
-    const updated = createPinCard(pin, container, onMutation);
-    if (existing) existing.replaceWith(updated);
-    else grid.appendChild(updated);
-}
-
-function createPinCard(pin, container, onMutation) {
-    const gpio = Number(pin.gpio);
-    const assignment = pin.assignment && typeof pin.assignment === 'object'
-        ? pin.assignment
-        : null;
+    const assignment = pin.assignment || device?.assignment || null;
+    const runtime = device?.runtime || {};
     const owner = String(pin.owner || 'NONE');
     const assigned = Boolean(assignment);
-    const hardwareOrSystemReserved = Boolean(pin.reserved) && !assigned;
+    const reserved = Boolean(pin.reserved) && !assigned;
     const available = pin.available === true || (!assigned && !pin.reserved && owner === 'NONE' && !pin.configured);
 
     const card = document.createElement('article');
     card.className = 'gpio-card gpio-assignment-card';
     card.dataset.gpio = String(gpio);
-
-    if (hardwareOrSystemReserved) card.classList.add('gpio-card-reserved');
+    if (reserved) card.classList.add('gpio-card-reserved');
     else if (pin.restriction) card.classList.add('gpio-card-warning');
     if (assigned) card.classList.add('gpio-card-assigned');
 
     const heading = document.createElement('div');
     heading.className = 'gpio-heading';
-
     const name = document.createElement('strong');
-    name.textContent = pin.label || `GPIO ${gpio}`;
-
+    name.textContent = `GPIO${gpio}`;
     const badge = document.createElement('span');
     badge.className = 'gpio-badge';
-    if (assigned) {
-        badge.classList.add('assigned-badge');
-        badge.textContent = 'ASSIGNED';
-    } else if (hardwareOrSystemReserved) {
-        badge.classList.add('reserved-badge');
-        badge.textContent = 'RESERVED';
-    } else if (available) {
-        badge.classList.add('available-badge');
-        badge.textContent = 'AVAILABLE';
-    } else {
-        badge.textContent = 'IN USE';
-    }
+    badge.textContent = assigned ? 'USED' : reserved ? 'RESERVED' : available ? 'AVAILABLE' : 'RESERVED';
+    badge.classList.add(assigned ? 'assigned-badge' : reserved || !available ? 'reserved-badge' : 'available-badge');
     heading.append(name, badge);
 
     const details = document.createElement('div');
     details.className = 'gpio-details';
-
-    const functionLabel = assigned && pin.function === 'System function'
-        ? (ADC_CAPABLE_GPIOS.has(gpio)
-            ? `Peripheral resource · ${owner} · ADC capable`
-            : `Peripheral resource · ${owner}`)
-        : pin.function;
-    if (functionLabel) {
-        const functionText = document.createElement('p');
-        functionText.className = 'gpio-function';
-        functionText.textContent = functionLabel;
-        details.appendChild(functionText);
-    }
-
-    if (pin.recommended && !hardwareOrSystemReserved) {
-        const recommendation = document.createElement('span');
-        recommendation.className = 'gpio-recommended';
-        recommendation.textContent = 'RECOMMENDED';
-        details.appendChild(recommendation);
-    }
-
-    const warningMessage = getHardwareWarning(pin, assigned);
-    if (warningMessage) {
-        const warning = document.createElement('div');
-        warning.className = hardwareOrSystemReserved
-            ? 'gpio-restriction gpio-restriction-reserved'
-            : 'gpio-restriction';
-
-        const warningTitle = document.createElement('strong');
-        warningTitle.textContent = hardwareOrSystemReserved
-            ? 'Reserved / unavailable'
-            : 'Hardware warning';
-
-        const warningText = document.createElement('p');
-        warningText.textContent = warningMessage;
-        warning.append(warningTitle, warningText);
-        details.appendChild(warning);
-    }
-
     const meta = document.createElement('div');
     meta.className = 'gpio-meta';
     const ownerText = document.createElement('span');
@@ -153,86 +94,63 @@ function createPinCard(pin, container, onMutation) {
     const modeText = document.createElement('span');
     modeText.textContent = `Mode: ${pin.mode || 'UNCONFIGURED'}`;
     meta.append(ownerText, modeText);
-    details.appendChild(meta);
-
+    details.append(meta);
+    if (pin.restriction) {
+        const warning = document.createElement('p');
+        warning.className = 'gpio-restriction';
+        warning.textContent = pin.restriction;
+        details.append(warning);
+    }
     card.append(heading, details);
 
-    if (assigned) {
-        const assignedInfo = document.createElement('div');
-        assignedInfo.className = 'gpio-assignment-summary';
-        const assignedName = document.createElement('strong');
-        assignedName.textContent = assignment.name || `GPIO ${gpio} device`;
-        const assignedType = document.createElement('span');
-        assignedType.textContent = `${assignment.type || 'Unknown'} · ${assignment.enabled ? 'Enabled' : 'Disabled'}`;
-        assignedInfo.append(assignedName, assignedType);
-        card.appendChild(assignedInfo);
-
-        card.appendChild(createAssignmentForm(
-            pin, container, onMutation, assignment
-        ));
-    } else if (available) {
-        card.appendChild(createAssignmentForm(pin, container, onMutation, null));
+    if (assigned || available) {
+        card.append(createAssignmentForm(pin, assignment, onMutation));
+        if (assigned) appendRuntime(card, assignment, runtime);
     } else {
         const unavailable = document.createElement('p');
         unavailable.className = 'gpio-unavailable';
         unavailable.textContent = pin.configured
-            ? 'This pin is configured outside the peripheral assignment manager. Clear its legacy GPIO configuration before assigning a device.'
-            : `This pin is not available for assignment${owner !== 'NONE' ? ` (owned by ${owner})` : ''}.`;
-        card.appendChild(unavailable);
+            ? 'Configured outside the peripheral assignment manager.'
+            : `Unavailable${owner !== 'NONE' ? ` · owner: ${owner}` : ''}.`;
+        card.append(unavailable);
     }
-
     return card;
 }
 
-function getHardwareWarning(pin, assigned) {
-    const restriction = String(pin.restriction || '');
-    if (!restriction) return '';
-    if (!assigned || !restriction.toLowerCase().includes('temporarily reserved')) {
-        return restriction;
-    }
-
-    const flags = Number(pin.flags || 0);
-    if (flags & 1) return 'Strapping pin. External circuits may affect boot behavior.';
-    if (flags & 2) return 'JTAG function may conflict with GPIO usage.';
-    if (flags & 4) return 'UART0 function may conflict with GPIO usage.';
-    return '';
-}
-
-function createAssignmentForm(pin, container, onMutation, assignment) {
+function createAssignmentForm(pin, assignment, onMutation) {
     const gpio = Number(pin.gpio);
     const form = document.createElement('form');
     form.className = 'gpio-assignment-form';
+    const supportsAdc = ADC_CAPABLE_GPIOS.has(gpio);
+    const markDirty = () => { form.dataset.dirty = 'true'; };
+    form.addEventListener('input', markDirty);
+    form.addEventListener('change', markDirty);
 
     const typeLabel = document.createElement('label');
     typeLabel.className = 'field-label';
     typeLabel.textContent = 'PERIPHERAL TYPE';
-
     const typeSelect = document.createElement('select');
     typeSelect.className = 'mode-select';
-    const supportsAdc = ADC_CAPABLE_GPIOS.has(gpio);
-
     TYPES.forEach(([value, label]) => {
         if (value === 'ADC' && !supportsAdc && assignment?.type !== 'ADC') return;
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;
-        typeSelect.appendChild(option);
+        typeSelect.append(option);
     });
     typeSelect.value = assignment?.type || 'INPUT';
-    typeLabel.appendChild(typeSelect);
+    typeLabel.append(typeSelect);
 
     const nameLabel = document.createElement('label');
     nameLabel.className = 'field-label';
     nameLabel.textContent = 'DEVICE NAME';
-
     const nameInput = document.createElement('input');
     nameInput.className = 'text-input';
     nameInput.type = 'text';
     nameInput.maxLength = 32;
     nameInput.required = true;
-    nameInput.value = assignment?.name || `GPIO ${gpio} Input`;
-    nameInput.placeholder = 'e.g. Door Sensor';
-    nameLabel.appendChild(nameInput);
+    nameInput.value = assignment?.name || `GPIO ${gpio}`;
+    nameLabel.append(nameInput);
 
     const enabledLabel = document.createElement('label');
     enabledLabel.className = 'assignment-enabled';
@@ -243,83 +161,125 @@ function createAssignmentForm(pin, container, onMutation, assignment) {
     enabledText.textContent = 'Enabled';
     enabledLabel.append(enabledInput, enabledText);
 
+    const preview = document.createElement('div');
+    preview.className = 'peripheral-values gpio-preview';
+    const updatePreview = () => {
+        preview.replaceChildren();
+        const p = document.createElement('p');
+        p.className = 'peripheral-no-value';
+        const labels = {
+            INPUT: 'Digital input · runtime state will appear after attaching.',
+            INPUT_PULLUP: 'Digital input with internal pull-up.',
+            INPUT_PULLDOWN: 'Digital input with internal pull-down.',
+            OUTPUT: 'Digital output · runtime control is not part of this UI stage.',
+            ADC: 'Analog input · live ADC readings appear after attaching.',
+            PWM: 'PWM output · executor is not implemented yet.'
+        };
+        p.textContent = labels[typeSelect.value] || 'Preview only.';
+        preview.append(p);
+    };
+    typeSelect.addEventListener('change', updatePreview);
+    updatePreview();
+
     const actions = document.createElement('div');
     actions.className = 'assignment-actions';
-
     const save = document.createElement('button');
     save.type = 'submit';
     save.className = 'action-button primary-button';
-    save.textContent = assignment ? 'Save assignment' : 'Assign device';
-    actions.appendChild(save);
+    save.textContent = assignment ? 'Save' : 'Attach';
+    actions.append(save);
 
     if (assignment) {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'action-button danger-button';
-        remove.textContent = 'Remove';
+        remove.textContent = 'Detach';
         remove.addEventListener('click', async () => {
-            if (!window.confirm(`Remove the assignment from GPIO${gpio}?`)) return;
-            setFormBusy(form, true);
-            clearFormError(form);
+            if (!window.confirm(`Detach the peripheral from GPIO${gpio}?`)) return;
+            setBusy(form, true);
+            clearError(form);
             try {
                 await deletePeripheralAssignment(gpio);
-                if (typeof onMutation === 'function') await onMutation();
-            } catch (error) {
-                showFormError(form, error.message);
-            } finally {
-                setFormBusy(form, false);
-            }
+                await onMutation?.();
+            } catch (error) { showError(form, error.message); }
+            finally { setBusy(form, false); }
         });
-        actions.appendChild(remove);
+        actions.append(remove);
     }
 
-    form.append(typeLabel, nameLabel, enabledLabel, actions);
-
+    form.append(typeLabel, nameLabel, enabledLabel, preview, actions);
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const deviceName = nameInput.value.trim();
         if (!deviceName || deviceName.length > 32) {
-            showFormError(form, 'Name must contain 1–32 characters.');
+            showError(form, 'Name must contain 1–32 characters.');
             return;
         }
-
-        setFormBusy(form, true);
-        clearFormError(form);
+        setBusy(form, true);
+        clearError(form);
         try {
             await setPeripheralAssignment(gpio, {
-                type: typeSelect.value,
-                name: deviceName,
+                type: typeSelect.value, name: deviceName,
                 enabled: enabledInput.checked,
                 settings: assignment?.settings || {}
             });
-            if (typeof onMutation === 'function') await onMutation();
-        } catch (error) {
-            showFormError(form, error.message);
-        } finally {
-            setFormBusy(form, false);
-        }
+            delete form.dataset.dirty;
+            await onMutation?.();
+        } catch (error) { showError(form, error.message); }
+        finally { setBusy(form, false); }
     });
-
     return form;
 }
 
-function setFormBusy(form, busy) {
-    form.querySelectorAll('button, input, select').forEach(control => {
-        control.disabled = busy;
-    });
+function appendRuntime(card, assignment, runtime) {
+    const panel = document.createElement('div');
+    panel.className = 'peripheral-values';
+    const type = assignment.type;
+    if (type === 'ADC') {
+        appendMetric(panel, 'RAW', runtime.adc_valid ? String(runtime.adc_raw) : '—');
+        appendMetric(panel, 'VOLTAGE', runtime.adc_valid ? `${runtime.adc_voltage_mv} mV` : 'Waiting…');
+        if (runtime.adc_valid) {
+            const meter = document.createElement('div');
+            meter.className = 'peripheral-meter';
+            const fill = document.createElement('span');
+            fill.style.width = `${Math.max(0, Math.min(100, Number(runtime.adc_raw) / 4095 * 100))}%`;
+            meter.append(fill);
+            panel.append(meter);
+        }
+    } else {
+        const p = document.createElement('p');
+        p.className = 'peripheral-no-value';
+        p.textContent = runtime.value_valid
+            ? `Current value: ${runtime.value ? 'HIGH' : 'LOW'}`
+            : `Runtime status: ${runtime.status || 'waiting'}`;
+        panel.append(p);
+    }
+    if (runtime.status === 'error') {
+        const error = document.createElement('p');
+        error.className = 'peripheral-error';
+        error.textContent = runtime.error_message || runtime.error_code || 'Peripheral runtime error';
+        panel.append(error);
+    }
+    card.append(panel);
+}
+
+function appendMetric(container, label, value) {
+    const metric = document.createElement('div');
+    metric.className = 'peripheral-metric';
+    const title = document.createElement('span');
+    title.textContent = label;
+    const reading = document.createElement('strong');
+    reading.textContent = value;
+    metric.append(title, reading);
+    container.append(metric);
+}
+function setBusy(form, busy) {
+    form.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy; });
     form.classList.toggle('is-busy', busy);
 }
-
-function showFormError(form, message) {
+function showError(form, message) {
     let error = form.querySelector('.form-error');
-    if (!error) {
-        error = document.createElement('p');
-        error.className = 'form-error';
-        form.appendChild(error);
-    }
+    if (!error) { error = document.createElement('p'); error.className = 'form-error'; form.append(error); }
     error.textContent = message;
 }
-
-function clearFormError(form) {
-    form.querySelector('.form-error')?.remove();
-}
+function clearError(form) { form.querySelector('.form-error')?.remove(); }

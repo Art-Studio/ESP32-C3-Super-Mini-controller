@@ -197,3 +197,13 @@ This roadmap reflects the current repository implementation, the hardware verifi
 3. Implement and test the PWM executor.
 4. Add I²C and SPI bus-level resource management.
 5. Implement authentication, authorization and external integrations.
+
+
+### GPIO Dashboard UI consolidation — Phase 1
+
+- [x] Remove the separate Peripherals dashboard tab.
+- [x] Show assignment controls and available runtime values in each GPIO card.
+- [x] Use `USED`, `AVAILABLE`, and `RESERVED` status labels.
+- [x] Keep edits local until explicit Attach/Save.
+- [x] Warn before navigating away with unsaved GPIO edits.
+- [ ] Verify on-device UI behavior and API request timing before starting Runtime phase.

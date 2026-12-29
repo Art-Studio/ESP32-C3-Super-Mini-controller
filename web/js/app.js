@@ -10,7 +10,6 @@ import {
 } from './modules/system.js';
 import { renderGpio, updateGpioPin } from './modules/gpio.js';
 import { renderNetwork } from './modules/network.js';
-import { renderPeripherals } from './modules/peripherals.js';
 import { renderAbout } from './modules/about.js';
 
 const REFRESH_INTERVAL = 5000;
@@ -44,7 +43,6 @@ export function initApp() {
                 <button class="tab-button active" role="tab" aria-selected="true" data-tab-target="system">System</button>
                 <button class="tab-button" role="tab" aria-selected="false" data-tab-target="gpio">GPIO</button>
                 <button class="tab-button" role="tab" aria-selected="false" data-tab-target="network">Network</button>
-                <button class="tab-button" role="tab" aria-selected="false" data-tab-target="peripherals">Peripherals</button>
                 <button class="tab-button" role="tab" aria-selected="false" data-tab-target="about">About</button>
             </nav>
 
@@ -52,7 +50,6 @@ export function initApp() {
                 <section class="tab-panel" role="tabpanel" data-tab-panel="system"></section>
                 <section class="tab-panel" role="tabpanel" data-tab-panel="gpio" hidden></section>
                 <section class="tab-panel" role="tabpanel" data-tab-panel="network" hidden></section>
-                <section class="tab-panel" role="tabpanel" data-tab-panel="peripherals" hidden></section>
                 <section class="tab-panel" role="tabpanel" data-tab-panel="about" hidden></section>
             </main>
 
@@ -63,6 +60,25 @@ export function initApp() {
         </div>`;
 
     initTabs(app);
+
+    function hasUnsavedChanges() {
+        return Boolean(app.querySelector('.gpio-assignment-form[data-dirty="true"]'));
+    }
+
+    window.addEventListener('beforeunload', event => {
+        if (!hasUnsavedChanges()) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+
+    app.addEventListener('click', event => {
+        const tab = event.target.closest('[data-tab-target]');
+        if (!tab || !hasUnsavedChanges()) return;
+        if (!window.confirm('You have unsaved GPIO changes. Leave this page and discard them?')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
 
     const panel = name => app.querySelector(`[data-tab-panel="${name}"]`);
     const state = {
@@ -81,18 +97,9 @@ export function initApp() {
     let systemRendered = false;
 
     function renderGpioPanel() {
-        renderGpio(panel('gpio'), state.pins, refreshAssignments);
+        renderGpio(panel('gpio'), state.pins, refreshAssignments, state.devices, state.activity, state.eventCounts);
     }
 
-    function renderPeripheralPanel() {
-        renderPeripherals(
-            panel('peripherals'),
-            state.devices,
-            state.activity,
-            state.eventCounts,
-            refreshAssignments
-        );
-    }
 
     function updateConnectionStatus() {
         const indicator = app.querySelector('#connection-indicator');
@@ -134,7 +141,7 @@ export function initApp() {
                 state.deviceRevision === deviceRevision) {
                 state.devices = peripheralData.devices;
                 state.deviceRevision++;
-                renderPeripheralPanel();
+                renderGpioPanel();
             }
         } catch (error) {
             console.error('[Dashboard] Assignment snapshot failed:', error);
@@ -211,7 +218,7 @@ export function initApp() {
         }
 
         state.deviceRevision++;
-        renderPeripheralPanel();
+        renderGpioPanel();
 
         if (eventName !== 'peripheral_value_changed') {
             refreshGpioSnapshot();
@@ -235,7 +242,7 @@ export function initApp() {
             adc_voltage_mv: data.voltage_mv
         };
         state.deviceRevision++;
-        renderPeripheralPanel();
+        renderGpioPanel();
     }
 
     function updatePinFromWebSocket(data) {
@@ -300,8 +307,7 @@ export function initApp() {
                     if (Array.isArray(data.peripherals)) {
                         state.devices = data.peripherals;
                         state.deviceRevision++;
-                        renderPeripheralPanel();
-                    }
+                            }
                     if (data.system?.reset) {
                         latestReset = data.system.reset;
                         updateResetStatus(panel('system'), latestReset);

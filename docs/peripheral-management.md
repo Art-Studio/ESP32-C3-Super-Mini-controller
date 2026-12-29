@@ -296,3 +296,27 @@ Implemented: the list is populated from `/api/peripherals` and `initial_state.da
 - Failed startup is visible as an error, never as a running device.
 - Existing Reset, Deep Sleep, GPIO and ADC behavior remains functional during migration.
 - Dashboard Peripherals lists devices and live state; GPIO page remains the physical pin configuration view.
+
+
+## GPIO Dashboard UI — Phase 1
+
+The dashboard presents GPIO assignment and peripheral runtime information in a
+single GPIO view. The separate Peripherals navigation tab is removed; the
+existing `/api/gpio` and `/api/peripherals` endpoints and WebSocket event
+contract remain in use.
+
+Changing the peripheral type, device name, or enabled checkbox is a local
+form edit only. No assignment API request is sent until **Attach** (new
+assignment) or **Save** (existing assignment) is submitted. The form shows a
+type-specific preview while editing. **Detach** remains an explicit,
+confirmation-protected operation.
+
+This phase intentionally exposes only the peripheral types currently accepted
+by the firmware assignment API: `INPUT`, `OUTPUT`, `INPUT_PULLUP`,
+`INPUT_PULLDOWN`, `ADC`, and `PWM`. Other planned modes must not be offered
+until the firmware API and runtime support them.
+
+The browser warns before leaving with unsaved form edits. Runtime values are
+shown inside the corresponding GPIO card when the peripheral snapshot provides
+them. This UI phase does not add output-value controls or change firmware
+ownership/runtime behavior.
