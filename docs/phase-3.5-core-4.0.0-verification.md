@@ -12,13 +12,13 @@ This document records findings from the exact Arduino-ESP32 `4.0.0` source tag, 
 
 ### Verified in Core 4.0.0
 
-- `HardwareSerial.h` declares the global `HardwareSerial Serial0(0)` for UART0.
-- For ESP32-C3, the Core's UART0 default pins are RX=GPIO20 and TX=GPIO21.
+- `HardwareSerial.h` declares the global `HardwareSerial Serial0(0)` for UART0 and `Serial1` for UART1.
+- For ESP32-C3, the Core's UART0 default pins are RX=GPIO20 and TX=GPIO21; UART1 defaults are RX=GPIO18 and TX=GPIO19.
 - `HardwareSerial::begin()` accepts explicit RX and TX pins. The implementation must still pass GPIO20 and GPIO21 explicitly rather than rely on implicit defaults.
 - `Serial` is a compile-time alias:
   - with `ARDUINO_USB_CDC_ON_BOOT=1` and `ARDUINO_USB_MODE=1`, `Serial` maps to `HWCDCSerial` (USB Serial/JTAG);
   - otherwise `Serial` maps to `Serial0` (UART0).
-- `Serial0` remains explicitly available even when `Serial` is mapped to USB.
+- `Serial0` remains explicitly available even when `Serial` is mapped to USB. `Serial1` is the hardware UART1 object and supports explicit pin assignment through `begin()`.
 - Core 4.0.0 exposes `setRxBufferSize()` and requires it to be called before `begin()`. Its default RX ring buffer is 256 bytes.
 
 ### Required build configuration
@@ -28,13 +28,13 @@ For the ESP32-C3 Arduino IDE board profile:
 - **USB CDC On Boot:** Enabled
 - **USB Mode:** Hardware CDC and JTAG
 
-Keep firmware diagnostics and the interactive CLI on `Serial`. The external API UART must use `Serial0`, initialized explicitly with RX=20 and TX=21, e.g. `Serial0.begin(baud, SERIAL_8N1, 20, 21)`.
+Keep firmware diagnostics and the interactive CLI on `Serial` (USB Serial/JTAG). The external API UART must use `Serial1`, initialized with explicitly selected exposed GPIOs, e.g. `Serial1.begin(baud, SERIAL_8N1, rxPin, txPin)`. Do not use `Serial0` or UART0 for external interface operations.
 
 ### Important startup caveat
 
 The ESP32-C3 ROM bootloader may emit startup output on UART0 TX (GPIO21) before the sketch initializes. An external UART client must tolerate startup bytes. `Serial` being mapped to USB does not erase ROM boot output. Any future ESP-IDF log output routing must also be checked separately; this verification only establishes the Arduino `Serial` macro mapping.
 
-UART1 exists in the ESP32-C3 silicon, but its Core 4.0.0 convenience defaults are GPIO18/19, which are not exposed in this project's board pin map. UART1 remains unused in this phase.
+UART1 exists in the ESP32-C3 silicon, but its Core 4.0.0 convenience defaults are RX=GPIO18/TX=GPIO19, which are not exposed in this project's board pin map. Therefore `Serial1.begin()` must always receive explicit RX/TX GPIO arguments selected from the board's exposed, valid pins. GPIO20/21 are not allocated to the external UART and remain under the existing GPIO ownership policy.
 
 ## 2. I²C
 
@@ -92,9 +92,9 @@ In Core 4.0.0 `WebServer` parsing, the ordinary non-form request path reads the 
 
 **Implementation requirement:** do not describe a post-parse length check as a hard memory-protection limit. To enforce a real request cap, use a bounded raw-body handler that consumes the body in fixed-size chunks and rejects excess data, or make a narrowly scoped parser-level change. The chosen approach must preserve existing REST routes and be verified against Core 4.0.0.
 
-## 6. Proposed initial API limits (application limits, pending approval)
+## 6. Agreed initial API limits (application limits)
 
-Use Base64 consistently for all binary request and response fields. Do not accept both Base64 and integer arrays in the first implementation; one representation keeps validation and memory use predictable.
+Use Base64 consistently for all binary request and response fields. Do not accept both Base64 and integer arrays in the first implementation; one representation keeps validation and memory use predictable. These limits and the Base64 encoding were approved for implementation.
 
 | Operation | Proposed limit |
 |---|---:|
