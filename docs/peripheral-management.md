@@ -1,6 +1,6 @@
 # Peripheral Management Specification
 
-**Status:** Backend implementation and the Phase 6 device-centric Dashboard migration are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications, GPIO assignment editor and live Peripherals view. Browser/hardware acceptance of all four peripheral events remains open. PWM execution and I²C/SPI bus management remain future work.  
+**Status:** Backend implementation and the merged GPIO-card Dashboard are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications and type-specific live values inside GPIO cards. There is no separate Peripherals navigation tab. Browser/hardware acceptance of all four peripheral events remains open. PWM execution and I²C/SPI bus management remain future work.  
 **Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
 **Configuration storage:** ESP32 Preferences API (NVS).
 
@@ -61,10 +61,21 @@ I²C and SPI are planned but require bus-level models. A bus configuration shoul
 
 `NONE` means no user assignment. An unassigned exposed GPIO is available unless a hardware/system reservation or active runtime owner prevents it.
 
+## External Reset integration (Phase 3.1–3.2)
+
+External Software Reset is a system function, not a user peripheral, and is never stored in `devices-cfg`.
+
+- `ExternalResetManager` stores `enabled` and `gpio` in the existing `external-reset` NVS namespace. `enabled` defaults to `true`; `gpio` defaults to `0`, preserving existing installations that do not have the new key.
+- `PeripheralManager` is the sole runtime owner of the selected Reset GPIO. It acquires the pin as `GpioOwner::EXTERNAL_RESET`, configures `INPUT_PULLUP`, polls it with the 50 ms debounce interval, and calls the Reset manager's restart action after a stable LOW.
+- Reassignment validates the exposed/non-reserved pin, acquires and configures the new pin first, persists the new settings, and then releases the previous pin. If acquisition or persistence fails, the previous assignment remains active.
+- Disabling Reset persists the disabled state and releases its GPIO. The saved GPIO selection remains available for the next enable operation and as the Deep Sleep wake-pin selection.
+- Deep Sleep uses the configured Reset GPIO, validates that it is a supported ESP32-C3 wake-up pin, and shares the Reset owner when Reset is enabled. If Reset is disabled, Deep Sleep may temporarily acquire the pin only when it is otherwise free.
+- REST compatibility is preserved: `GET /api/system/reset` still returns `enabled` and `gpio`; `PUT` accepts the existing `enabled` property and an optional `gpio` property.
+
 ## 4. Hardware and system reservations
 
 - GPIO9 is permanently reserved for BOOT.
-- GPIO0 is used by External Software Reset by default and also by Deep Sleep wake-up preparation. It is available to user assignment only when Reset is disabled and no system transition owns it.
+- The configured External Reset GPIO defaults to GPIO0. It is runtime-reserved while Reset is enabled; when Reset is disabled, it may be assigned to a user peripheral unless another system transition owns it. Deep Sleep uses this configured GPIO as its wake source.
 - GPIO8 can be temporarily owned by the onboard LED test.
 - GPIO2 is a strapping pin; GPIO4–GPIO7 have JTAG functions; GPIO20–GPIO21 have UART0 functions. These should be exposed as hardware warnings/capabilities, not automatically treated as permanent reservations.
 - The authoritative exposed pin list and capabilities come from `Pins.h`.
@@ -254,9 +265,9 @@ WebSocket is notification-only. Configuration commands remain REST operations. P
 
 Display exposed physical GPIOs, hardware warnings, system reservations, runtime owner, current assignment and controls for changing/removing assignments.
 
-### Peripherals page
+### GPIO cards (current Dashboard)
 
-Display connected/configured devices, not raw pin rows. Each device card should be generic at the top level and provide type-specific details.
+The Dashboard has one GPIO view. Each physical GPIO card contains its assignment editor and, when assigned, the corresponding runtime values and controls. The separate Peripherals navigation tab is removed. The `/api/peripherals` endpoint and WebSocket peripheral event contract remain available for the frontend's data model and compatibility.
 
 Example:
 
@@ -278,7 +289,7 @@ Implemented: the list is populated from `/api/peripherals` and `initial_state.da
 3. **Dispatcher:** `PeripheralManager`, runtime registry and lifecycle/rollback.
 4. **ADC migration:** replace fixed GPIO1/GPIO3 channels with dynamic ADC assignments; preserve existing measurements and notifications.
 5. **API and WebSocket:** generic assignment and peripheral endpoints/events; retain compatibility during frontend migration.
-6. **Dashboard:** separate GPIO configuration from device-centric Peripherals.
+6. **Dashboard:** merge assignment configuration and peripheral runtime presentation into the corresponding GPIO cards; no separate Peripherals navigation tab.
 7. **PWM:** implement and test PWM executor.
 8. **I²C/SPI:** add bus-level configuration, ownership and device discovery/management.
 9. **Security and resilience:** authentication/authorization, corrupted NVS tests, power-loss and conflict tests.
@@ -295,7 +306,7 @@ Implemented: the list is populated from `/api/peripherals` and `initial_state.da
 - Removing/disabling a peripheral stops it and releases runtime ownership.
 - Failed startup is visible as an error, never as a running device.
 - Existing Reset, Deep Sleep, GPIO and ADC behavior remains functional during migration.
-- Dashboard Peripherals lists devices and live state; GPIO page remains the physical pin configuration view.
+- Dashboard GPIO cards combine physical pin assignment controls with the corresponding peripheral runtime state; no separate Peripherals navigation tab is present.
 
 
 ## GPIO Dashboard UI — Phase 1

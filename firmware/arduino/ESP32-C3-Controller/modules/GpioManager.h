@@ -105,6 +105,7 @@ public:
         pinStates[index].configured = false;
         pinStates[index].mode = GpioMode::UNCONFIGURED;
         valueValid[index] = false;
+        notifyOwnershipChange(static_cast<size_t>(index));
         return true;
     }
 
@@ -254,6 +255,11 @@ private:
         if (!changeCallback) return;
         changeCallback(callbackContext, pinStates[index], value, true,
                        modeChanged, valueChanged);
+    }
+
+    void notifyOwnershipChange(size_t index) {
+        if (!changeCallback) return;
+        changeCallback(callbackContext, pinStates[index], 0, false, true, false);
     }
 
     int findPinIndex(uint8_t gpio) const {

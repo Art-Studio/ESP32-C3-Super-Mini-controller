@@ -2,6 +2,18 @@
 
 This roadmap reflects the current repository implementation, the hardware verification reported for the ESP32-C3 Super Mini Controller, and the approved target architecture for Dynamic Peripheral Management. A checked item means implemented; hardware-specific items are checked only when verified on the board. Future architecture items remain unchecked until implemented and tested.
 
+
+## Phase 3 — Peripheral runtime expansion (current implementation track)
+
+- [x] 3.1 Separate External Reset NVS configuration (`external-reset`) from GPIO runtime ownership.
+- [x] 3.2 Integrate External Reset GPIO acquisition, `INPUT_PULLUP`, 50 ms debounce polling, reassignment rollback and release into `PeripheralManager`.
+- [x] Preserve the legacy defaults (`enabled=true`, GPIO0) for devices without the new `gpio` NVS key.
+- [x] Make Deep Sleep use and validate the configured External Reset GPIO as its active-LOW wake source.
+- [ ] Verify Reset enable/disable, GPIO reassignment, conflict rollback, NVS restore and Deep Sleep on hardware.
+- [ ] 3.3 Implement Open Drain runtime.
+- [ ] 3.4 Implement PWM runtime.
+- [ ] 3.5 Define bus-level Wire / SPI / Serial resource models.
+
 ## Phase 1 — Project foundation and connectivity
 
 - [x] Initialize Arduino project.

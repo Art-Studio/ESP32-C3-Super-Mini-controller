@@ -98,9 +98,10 @@ They receive validated assignments from `PeripheralManager`, acquire resources t
 ## 4. GPIO and hardware policy
 
 - GPIO9 is permanently reserved for BOOT.
-- GPIO0 is used by External Software Reset and Deep Sleep wake-up according to system configuration.
-- RESET is enabled by default in the current firmware. While enabled, GPIO0 is unavailable to user peripherals. When disabled and not required by a sleep transition, it may be assigned to a user peripheral.
-- Deep Sleep preparation may temporarily acquire GPIO0 as a system resource.
+- External Software Reset defaults to GPIO0 but persists its selected GPIO in the separate `external-reset` namespace (`enabled` and `gpio`).
+- `ExternalResetManager` owns only Reset configuration persistence and the restart action. `PeripheralManager` owns the selected GPIO, configures `INPUT_PULLUP`, polls/debounces it, and releases it when disabled or reassigned.
+- While Reset is enabled, its selected GPIO is unavailable to user peripherals. Reassignment acquires/configures the new pin before persistence and releases the previous pin only after the new configuration is committed.
+- Deep Sleep uses the configured Reset GPIO as its active-LOW wake pin. It shares the Reset owner when active; otherwise it temporarily acquires a free pin. The wake pin is checked for ESP32-C3 wake capability before the sleep transition.
 - GPIO8 may be temporarily acquired by the onboard LED test.
 - GPIO2 is a strapping pin; GPIO4–GPIO7 have JTAG functions; GPIO20–GPIO21 have UART0 functions. These are hardware warnings/capabilities, not blanket software reservations.
 - GPIO11 is not exposed by this board configuration. GPIO12–GPIO17 are used for flash; GPIO18–GPIO19 are used by USB Serial/JTAG.
@@ -214,7 +215,7 @@ Start HTTP and WebSocket services
 Main loop: manager loops + network service loops
 ```
 
-The exact ordering of Reset and Deep Sleep initialization must ensure GPIO0 cannot be assigned to a user peripheral while a system function owns it. Web services should expose the final startup state, including peripherals that failed to start.
+Reset configuration is loaded before user assignments are restored, and `PeripheralManager` acquires its selected GPIO before restoring user peripherals. This prevents an enabled Reset pin from being assigned to a user peripheral. Web services should expose the final startup state, including peripherals that failed to start.
 
 ## 10. Target Dashboard model
 
@@ -234,7 +235,7 @@ Potentiometer 1
   Voltage: 1650 mV
 ```
 
-The Peripherals page must be data-driven from the registry/API. Adding PWM, I²C or SPI devices should not require redesigning the page's core device list.
+The GPIO-card Dashboard must be data-driven from the registry/API. Adding PWM, I²C or SPI devices should not require redesigning the shared card structure; type-specific runtime details belong inside the relevant GPIO card. The separate Peripherals navigation tab has been removed.
 
 ## 11. Communication layer
 

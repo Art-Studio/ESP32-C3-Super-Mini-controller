@@ -17,7 +17,7 @@ A modular Wi-Fi controller for the ESP32-C3 Super Mini. The firmware provides Wi
 - Configurable Wi-Fi Modem Sleep, enabled by default and persisted in Preferences (NVS).
 - Controlled Wi-Fi shutdown before Deep Sleep.
 - Configurable Deep Sleep duration from 1 to 86400 seconds through REST API.
-- Deep Sleep wake-up by timer or active-LOW button on GPIO0.
+- Deep Sleep wake-up by timer or active-LOW button on the GPIO selected in External Reset settings (GPIO0 by default).
 - Normal boot sequence after wake-up; Wi-Fi and network services initialize again.
 
 ### GPIO
@@ -28,7 +28,7 @@ A modular Wi-Fi controller for the ESP32-C3 Super Mini. The firmware provides Wi
 - Hardware metadata exposed through REST and WebSocket.
 - Recommended, restricted and reserved pin identification.
 - GPIO9 permanently reserved for the BOOT function.
-- GPIO0 used by External Software Reset when enabled and by Deep Sleep wake-up.
+- The configured External Reset GPIO is runtime-reserved while Reset is enabled and is used as the Deep Sleep wake-up input.
 - GPIO10 available for ordinary GPIO use.
 
 GPIO input polling is performed by `GpioManager.pollChanges()` from the main loop.
@@ -60,30 +60,32 @@ The target architecture separates responsibilities:
 - `PeripheralRegistry` — exposes runtime devices and their current status.
 - Specialized managers (`AdcManager`, `PwmManager`, `I2cManager`, `SpiManager`) — execute hardware-specific operations.
 
-The Dashboard separates physical pins and their assignments (GPIO) from configured devices and live values (Peripherals). I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
+The Dashboard presents assignment and runtime information together in each GPIO card; there is no separate Peripherals navigation tab. The generic `/api/peripherals` model remains available to REST and WebSocket clients. I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
 
 **Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints, peripheral WebSocket notifications and the device-centric Dashboard migration are implemented. Browser/hardware acceptance of the migrated Dashboard remains to be completed. PWM execution and I²C/SPI support remain future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
 
-### External Software Reset (GPIO0)
+### External Software Reset (configurable GPIO)
 
 External Software Reset is enabled by default and its state is stored in ESP32 Preferences (NVS).
 
-- GPIO: `0`
+- Default GPIO: `0` (stored in NVS namespace `external-reset`, key `gpio`).
 - Active level: `LOW`
 - Input mode while enabled: `INPUT_PULLUP`
 - Debounce interval: `50 ms`
 - A stable LOW signal requests `ESP.restart()`.
 - The feature can be enabled or disabled through the REST API.
-- While enabled, GPIO0 is runtime-reserved.
+- While enabled, the configured GPIO is runtime-reserved by `PeripheralManager` as `EXTERNAL_RESET`.
+- The GPIO can be changed through `PUT /api/system/reset`; the new pin is acquired and configured before the old pin is released. A conflict leaves the previous assignment intact.
+- Existing devices without the `gpio` NVS key continue to use GPIO0.
 
-Connect a momentary switch between GPIO0 and GND. The same physical input is used to wake the device from Deep Sleep. Do not apply 5 V to the pin.
+Connect a momentary switch between the configured GPIO and GND. When the selected pin supports ESP32-C3 wake-up, it is also used by Deep Sleep. Do not apply 5 V to the pin.
 
 ### Deep Sleep
 
 - Endpoint: `POST /api/system/deep-sleep`
 - Duration: integer seconds, `1`–`86400`.
-- Timer and GPIO0 active-LOW wake-up are enabled.
-- GPIO0 is reserved while preparing for sleep.
+- Timer and active-LOW wake-up on the configured External Reset GPIO are enabled.
+- The wake GPIO is validated before scheduling; Deep Sleep shares the Reset owner when Reset is enabled, or temporarily acquires the pin when it is otherwise free.
 - HTTP response is sent before HTTP and Wi-Fi are shut down.
 - Wake-up causes a normal boot; runtime state is initialized again and NVS settings are restored.
 
@@ -99,7 +101,7 @@ Connect a momentary switch between GPIO0 and GND. The same physical input is use
 
 | GPIO | Hardware function | Controller policy |
 |---|---|---|
-| GPIO0 | ADC1_CH0 / External Software Reset / Deep Sleep wake-up | Runtime-reserved while Reset is enabled; temporarily reserved for Deep Sleep |
+| GPIO0 | ADC1_CH0 / default External Software Reset / Deep Sleep wake-up | Runtime-reserved while assigned to enabled Reset; otherwise available subject to current ownership |
 | GPIO1 | ADC1_CH1 / GPIO | Runtime-reserved while ADC is active |
 | GPIO2 | ADC1_CH2 / strapping | Available with warning |
 | GPIO3 | ADC1_CH3 / GPIO | Runtime-reserved while ADC is active |
@@ -136,7 +138,7 @@ All API routes use HTTP on port `80`. JSON request bodies must use `Content-Type
 | `PUT` | `/api/peripherals/{id}/enabled` | Enable or disable a configured peripheral |
 | `GET` | `/api/adc` | Read latest ADC measurements (legacy compatibility) |
 | `GET` | `/api/system/reset` | Get External Software Reset state |
-| `PUT` | `/api/system/reset` | Enable or disable External Software Reset |
+| `PUT` | `/api/system/reset` | Enable/disable External Software Reset and optionally change its GPIO |
 | `GET` | `/api/system/wifi-sleep` | Get Wi-Fi Modem Sleep state |
 | `PUT` | `/api/system/wifi-sleep` | Enable or disable Wi-Fi Modem Sleep |
 | `POST` | `/api/system/led-test` | Start onboard LED test on GPIO8 |
@@ -198,7 +200,9 @@ Content-Type: application/json
 {"enabled":false}
 ```
 
-The setting is persisted in NVS under namespace `external-reset`, key `enabled`; the default is `true`.
+The optional `gpio` field changes the Reset pin in the same request, for example `{"enabled":true,"gpio":10}`. The pin must be exposed and not hardware-reserved or owned by another component. The response includes the active `gpio`.
+
+The settings are persisted in NVS namespace `external-reset`: `enabled` defaults to `true`, and `gpio` defaults to `0` for backward compatibility. GPIO runtime ownership and debounce polling are managed by `PeripheralManager`, not by the configuration manager.
 
 ### Wi-Fi Modem Sleep API
 
@@ -222,7 +226,7 @@ Content-Type: application/json
 {"duration_seconds":300}
 ```
 
-A successful request returns HTTP `202 Accepted`. Accepted duration is 1–86400 seconds. Wake-up sources are the timer and GPIO0 active LOW. Deep Sleep restarts the chip through the normal boot sequence.
+A successful request returns HTTP `202 Accepted`. Accepted duration is 1–86400 seconds. Wake-up sources are the timer and the configured External Reset GPIO active LOW; the request is rejected if that pin is not wake-capable or is owned by another component. Deep Sleep restarts the chip through the normal boot sequence.
 
 ### Error responses
 
@@ -259,7 +263,7 @@ All messages use an `event` / `data` envelope.
 
 - `initial_state` — sent to a client after connection. Its `data` contains `system`, `gpio`, `adc` and `peripherals`.
 - `gpio_changed` — broadcast when a GPIO mode or value changes.
-- `reset_changed` — broadcast when External Software Reset is enabled or disabled.
+- `reset_changed` — broadcast when External Software Reset enabled state or GPIO assignment changes.
 - `adc_changed` — broadcast when a channel's raw reading changes by at least 8 ADC counts from its last notified value.
 - `peripheral_added` — broadcast after a new peripheral assignment is successfully persisted.
 - `peripheral_removed` — broadcast after a peripheral assignment is successfully removed.
@@ -276,7 +280,7 @@ WebSocket is used for state synchronization and notifications; commands and requ
 
 Open `/` for settings and `/dashboard` for the dashboard shell. The ESP32 serves the shell but loads CSS and JavaScript from configured external URLs.
 
-The frontend uses native JavaScript ES Modules without a build system. REST provides initial snapshots and configuration commands. WebSocket provides live GPIO, Reset and peripheral lifecycle/value updates. The GPIO page manages physical pin assignments; the Peripherals page displays configured devices and live values, including an event monitor for all four peripheral notifications. Runtime write control for generic digital-output assignments is not yet exposed by the API. Upload updated files from `web/` to the configured static host, preserving the directory structure.
+The frontend uses native JavaScript ES Modules without a build system. REST provides initial snapshots and configuration commands. WebSocket provides live GPIO, Reset and peripheral lifecycle/value updates. The GPIO view manages physical pin assignments and displays runtime values in the same cards, including the peripheral event monitor. Runtime write control for generic digital-output assignments is not yet exposed by the API. Upload updated files from `web/` to the configured static host, preserving the directory structure.
 
 ## Setup and development
 
@@ -309,9 +313,9 @@ Implemented:
 - WebSocket server, heartbeat, initial state and live GPIO/Reset/ADC/peripheral notifications.
 - GPIO modes, digital read/write, callbacks and periodic input polling.
 - Central GPIO hardware metadata and GPIO9 protection.
-- GPIO0 External Software Reset with NVS persistence and runtime reservation.
+- External Software Reset settings in the dedicated `external-reset` NVS namespace, with GPIO ownership/runtime/debounce coordinated by `PeripheralManager`.
 - GPIO8 onboard LED test with temporary pin reservation.
-- Deep Sleep timer and GPIO0 active-LOW wake-up.
+- Deep Sleep timer and active-LOW wake-up on the configured External Reset GPIO.
 - Dynamic peripheral assignments with NVS persistence, owner-aware GPIO lifecycle and generic REST endpoints.
 - Device-centric GPIO and Peripherals Dashboard views with WebSocket-driven lifecycle/value updates and an event monitor.
 - ADC monitoring through dynamically registered channels, REST endpoint and WebSocket integration.

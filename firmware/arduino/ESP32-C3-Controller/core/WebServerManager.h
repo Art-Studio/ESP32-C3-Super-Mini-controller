@@ -41,6 +41,7 @@ public:
         onboardLed = &led;
         externalReset = &reset;
         deepSleep = &sleep;
+        peripheralManager = &peripherals;
         peripheralApi.begin(server, peripherals, gpio);
 
         server.on("/", HTTP_GET, [this]() { sendSettingsPage(); });
@@ -83,7 +84,7 @@ public:
             server.stop();
             wifiManager->shutdownForDeepSleep();
             delay(100);
-            deepSleep->enter(deepSleepDurationSeconds);
+            deepSleep->enter(deepSleepDurationSeconds, externalReset->getGpio());
         }
 
         if (restartPending &&
@@ -102,6 +103,7 @@ private:
     ControllerAdcManager* adcManager = nullptr;
     ControllerOnboardLed* onboardLed = nullptr;
     ControllerExternalReset* externalReset = nullptr;
+    ControllerPeripheralManager* peripheralManager = nullptr;
     ControllerDeepSleep* deepSleep = nullptr;
     ControllerPeripheralApi peripheralApi;
 
@@ -371,6 +373,12 @@ private:
                                       "Invalid Deep Sleep duration");
             return;
         }
+        const uint8_t wakeGpio = externalReset ? externalReset->getGpio() : DEEP_SLEEP_GPIO;
+        if (!deepSleep->canEnter(wakeGpio)) {
+            ControllerJson::sendError(server, 409, "DEEP_SLEEP_GPIO_UNAVAILABLE",
+                                      "Configured wake GPIO is invalid or owned by another runtime component");
+            return;
+        }
         deepSleepDurationSeconds = duration;
         deepSleepRequestedAt = millis();
         deepSleepPending = true;
@@ -378,7 +386,7 @@ private:
         response["success"] = true;
         response["scheduled"] = true;
         response["duration_seconds"] = duration;
-        response["wake_gpio"] = DEEP_SLEEP_GPIO;
+        response["wake_gpio"] = externalReset ? externalReset->getGpio() : DEEP_SLEEP_GPIO;
         response["message"] = "Deep Sleep scheduled";
         ControllerJson::sendDocument(server, 202, response);
         Serial.printf("[DeepSleep] Scheduled for %llu seconds.\n",
@@ -408,13 +416,24 @@ private:
         }
         JsonDocument request;
         const DeserializationError error = deserializeJson(request, server.arg("plain"));
-        if (error || !request["enabled"].is<bool>()) {
-            ControllerJson::sendError(server, 400, "INVALID_JSON", "Expected boolean enabled");
+        if (error || !request["enabled"].is<bool>() ||
+            (request.containsKey("gpio") && !request["gpio"].is<unsigned int>())) {
+            ControllerJson::sendError(server, 400, "INVALID_JSON",
+                                      "Expected boolean enabled and optional integer gpio");
             return;
         }
-        if (!externalReset->setEnabled(request["enabled"].as<bool>())) {
-            ControllerJson::sendError(server, 500, "RESET_UPDATE_FAILED",
-                                      "Failed to update External Reset");
+        const bool enabled = request["enabled"].as<bool>();
+        const uint8_t gpio = request.containsKey("gpio")
+            ? static_cast<uint8_t>(request["gpio"].as<unsigned int>())
+            : externalReset->getGpio();
+        if (request.containsKey("gpio") && request["gpio"].as<unsigned int>() > 255U) {
+            ControllerJson::sendError(server, 400, "INVALID_GPIO", "GPIO is out of range");
+            return;
+        }
+        if (!peripheralManager ||
+            !peripheralManager->setExternalResetConfiguration(enabled, gpio)) {
+            ControllerJson::sendError(server, 409, "RESET_UPDATE_FAILED",
+                                      "GPIO is invalid, reserved, owned, or NVS persistence failed");
             return;
         }
         JsonDocument response;

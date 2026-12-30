@@ -113,11 +113,11 @@ void setup() {
     // are created dynamically from the saved peripheral assignments below.
     adcManager.begin(gpioManager);
     onboardLed.begin(gpioManager);
-    externalReset.begin(gpioManager);
+    externalReset.begin();
     deepSleep.begin(gpioManager);
 
     if (peripheralConfigStore.begin()) {
-        if (!peripheralManager.begin(gpioManager, adcManager, peripheralConfigStore))
+        if (!peripheralManager.begin(gpioManager, adcManager, peripheralConfigStore, externalReset))
             Serial.println("[PeripheralManager] Initialization completed with configuration errors.");
     } else {
         Serial.println("[PeripheralConfig] Store unavailable; peripherals were not restored.");
@@ -143,7 +143,6 @@ void loop() {
     adcManager.loop();
     peripheralManager.loop();
     onboardLed.loop();
-    externalReset.loop();
 
     if (currentMillis - lastStatusUpdate >= SYSTEM_INFO_UPDATE_INTERVAL_MS) {
         lastStatusUpdate = currentMillis;

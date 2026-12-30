@@ -4,6 +4,8 @@
 #include <Arduino.h>
 #include <stdlib.h>
 #include <string.h>
+#include <driver/gpio.h>
+#include <esp_sleep.h>
 
 #include "../config/Pins.h"
 #include "AdcManager.h"
@@ -11,6 +13,7 @@
 #include "PeripheralConfig.h"
 #include "PeripheralConfigStore.h"
 #include "PeripheralRegistry.h"
+#include "ExternalResetManager.h"
 
 enum class PeripheralEventType : uint8_t { ADDED, REMOVED, CHANGED, VALUE_CHANGED };
 
@@ -30,13 +33,15 @@ public:
 
     bool begin(ControllerGpioManager& gpio,
                ControllerAdcManager& adc,
-               ControllerPeripheralConfigStore& store) {
+               ControllerPeripheralConfigStore& store,
+               ControllerExternalReset& reset) {
         if (initialized) return true;
         gpioManager = &gpio;
         adcManager = &adc;
         configStore = &store;
+        externalReset = &reset;
 
-        if (!store.isInitialized() || !adc.isInitialized()) {
+        if (!store.isInitialized() || !reset.isInitialized() || !adc.isInitialized()) {
             Serial.println("[PeripheralManager] GPIO, ADC or config store is unavailable.");
             return false;
         }
@@ -68,6 +73,12 @@ public:
             }
         }
 
+        if (!startExternalResetRuntime()) {
+            Serial.println("[PeripheralManager] External Reset GPIO could not be acquired; startup aborted.");
+            initialized = false;
+            return false;
+        }
+
         Serial.printf("[PeripheralManager] Restoring %u assignment(s).\n",
             static_cast<unsigned int>(desiredConfig.count));
 
@@ -77,6 +88,22 @@ public:
             else setStoppedState(assignment);
         }
         return true;
+    }
+
+
+    bool setExternalResetEnabled(bool enabled) {
+        if (!ready()) return false;
+        return applyExternalResetConfiguration(enabled, externalReset->getGpio());
+    }
+
+    bool setExternalResetGpio(uint8_t gpio) {
+        if (!ready()) return false;
+        return applyExternalResetConfiguration(externalReset->isEnabled(), gpio);
+    }
+
+    bool setExternalResetConfiguration(bool enabled, uint8_t gpio) {
+        if (!ready()) return false;
+        return applyExternalResetConfiguration(enabled, gpio);
     }
 
     bool applyAssignment(const PeripheralConfig& config) {
@@ -259,6 +286,7 @@ public:
 
     void loop() {
         if (!ready()) return;
+        pollExternalReset();
         const unsigned long now = millis();
         if (now - lastDigitalPoll < DIGITAL_POLL_INTERVAL_MS) return;
         lastDigitalPoll = now;
@@ -297,6 +325,10 @@ private:
     ControllerGpioManager* gpioManager = nullptr;
     ControllerAdcManager* adcManager = nullptr;
     ControllerPeripheralConfigStore* configStore = nullptr;
+    ControllerExternalReset* externalReset = nullptr;
+    bool resetLastRawState = HIGH;
+    bool resetStableState = HIGH;
+    unsigned long resetLastDebounceTime = 0;
     ControllerPeripheralRegistry registry;
     PeripheralConfig desiredConfig;
     // Scratch snapshots live in the manager object to avoid multi-kilobyte
@@ -309,9 +341,87 @@ private:
     PeripheralChangeCallback changeCallback = nullptr;
     void* changeCallbackContext = nullptr;
 
+
+    bool validResetGpio(uint8_t gpio) const {
+        return isBoardPinExposed(gpio) && !isPinReserved(gpio);
+    }
+
+    bool startExternalResetRuntime() {
+        if (!externalReset->isEnabled()) return true;
+        const uint8_t gpio = externalReset->getGpio();
+        if (!validResetGpio(gpio) ||
+            !gpioManager->acquirePin(gpio, GpioOwner::EXTERNAL_RESET)) return false;
+        if (!gpioManager->configurePinOwned(gpio, GpioMode::MODE_INPUT_PULLUP,
+                                             GpioOwner::EXTERNAL_RESET)) {
+            gpioManager->releasePin(gpio, GpioOwner::EXTERNAL_RESET);
+            return false;
+        }
+        resetLastRawState = digitalRead(gpio);
+        resetStableState = resetLastRawState;
+        resetLastDebounceTime = millis();
+        return true;
+    }
+
+    bool applyExternalResetConfiguration(bool enabled, uint8_t gpio) {
+        if (!validResetGpio(gpio)) return false;
+        const bool wasEnabled = externalReset->isEnabled();
+        const uint8_t oldGpio = externalReset->getGpio();
+        const bool sameOwnedPin = wasEnabled && enabled && oldGpio == gpio &&
+            gpioManager->isOwnedBy(oldGpio, GpioOwner::EXTERNAL_RESET);
+        bool acquiredNewPin = false;
+
+        if (enabled && !sameOwnedPin) {
+            if (!gpioManager->acquirePin(gpio, GpioOwner::EXTERNAL_RESET)) return false;
+            acquiredNewPin = true;
+            if (!gpioManager->configurePinOwned(gpio, GpioMode::MODE_INPUT_PULLUP,
+                                                 GpioOwner::EXTERNAL_RESET)) {
+                gpioManager->releasePin(gpio, GpioOwner::EXTERNAL_RESET);
+                return false;
+            }
+        }
+
+        if (!externalReset->saveConfiguration(enabled, gpio)) {
+            if (acquiredNewPin) gpioManager->releasePin(gpio, GpioOwner::EXTERNAL_RESET);
+            return false;
+        }
+
+        if (wasEnabled && (!enabled || oldGpio != gpio)) {
+            if (!gpioManager->releasePin(oldGpio, GpioOwner::EXTERNAL_RESET)) {
+                // Keep configuration/runtime consistent if an unexpected owner
+                // mismatch occurs; the newly saved target remains authoritative.
+                Serial.printf("[PeripheralManager] Warning: failed to release previous Reset GPIO%u.\n", oldGpio);
+            }
+        }
+        if (enabled) {
+            resetLastRawState = digitalRead(gpio);
+            resetStableState = resetLastRawState;
+            resetLastDebounceTime = millis();
+        }
+        externalReset->notifyChanged();
+        return true;
+    }
+
+    void pollExternalReset() {
+        if (!externalReset->isEnabled()) return;
+        const uint8_t gpio = externalReset->getGpio();
+        uint8_t raw = HIGH;
+        if (!gpioManager->readPinOwned(gpio, raw, GpioOwner::EXTERNAL_RESET)) return;
+        const unsigned long now = millis();
+        if (raw != resetLastRawState) {
+            resetLastRawState = raw;
+            resetLastDebounceTime = now;
+        }
+        if (now - resetLastDebounceTime < EXTERNAL_RESET_DEBOUNCE_MS) return;
+        if (resetStableState != resetLastRawState) {
+            resetStableState = resetLastRawState;
+            if (resetStableState == LOW) externalReset->requestRestart();
+        }
+    }
+
     bool ready() const {
-        return initialized && gpioManager && adcManager && configStore &&
-               adcManager->isInitialized() && configStore->isInitialized();
+        return initialized && gpioManager && adcManager && configStore && externalReset &&
+               adcManager->isInitialized() && configStore->isInitialized() &&
+               externalReset->isInitialized();
     }
 
     static uint16_t ownerIdFor(uint8_t gpio) {

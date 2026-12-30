@@ -242,6 +242,18 @@ The updated external Dashboard is designed to exercise the generic peripheral RE
    and live peripheral WebSocket updates appear in the GPIO view.
 
 
+
+## External Reset GPIO reassignment — Phase 3.1–3.2
+
+- [ ] `GET /api/system/reset` returns `enabled: true` and `gpio: 0` on a legacy device with no `gpio` key in `external-reset` NVS.
+- [ ] `PUT /api/system/reset` with `{"enabled":true,"gpio":10}` moves Reset ownership to GPIO10; GPIO0 becomes available and GPIO10 reports owner `EXTERNAL_RESET`.
+- [ ] A LOW pulse on the configured GPIO triggers a software restart after the 50 ms debounce interval.
+- [ ] Attempt to move Reset to a GPIO already owned by a peripheral returns HTTP 409 and leaves the previous GPIO and runtime ownership unchanged.
+- [ ] Disable Reset; confirm its selected GPIO is released and the saved GPIO number remains in `GET /api/system/reset`.
+- [ ] Re-enable Reset; confirm the saved GPIO is reacquired after reboot and before user peripheral assignments are restored.
+- [ ] Deep Sleep reports the configured wake GPIO and rejects scheduling when that GPIO is not wake-capable or is owned by another runtime component.
+- [ ] Deep Sleep shares the configured Reset GPIO when Reset is enabled and wakes on active LOW.
+
 ## GPIO Runtime — Phase 2 verification
 
 ### ADC
