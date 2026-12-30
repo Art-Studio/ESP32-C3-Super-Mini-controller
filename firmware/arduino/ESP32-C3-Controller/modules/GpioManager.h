@@ -15,7 +15,7 @@ enum class GpioMode : uint8_t {
 };
 
 enum class GpioOwner : uint8_t {
-    NONE, EXTERNAL_RESET, ADC, DEEP_SLEEP, ONBOARD_LED, PERIPHERAL
+    NONE, EXTERNAL_RESET, ADC, DEEP_SLEEP, ONBOARD_LED, PERIPHERAL, INTERFACE
 };
 
 static inline const char* gpioOwnerToString(GpioOwner owner) {
@@ -25,6 +25,7 @@ static inline const char* gpioOwnerToString(GpioOwner owner) {
         case GpioOwner::DEEP_SLEEP: return "DEEP_SLEEP";
         case GpioOwner::ONBOARD_LED: return "ONBOARD_LED";
         case GpioOwner::PERIPHERAL: return "PERIPHERAL";
+        case GpioOwner::INTERFACE: return "INTERFACE";
         default: return "NONE";
     }
 }
@@ -112,6 +113,71 @@ public:
         pinStates[index].mode = GpioMode::UNCONFIGURED;
         valueValid[index] = false;
         notifyOwnershipChange(static_cast<size_t>(index));
+        return true;
+    }
+
+    // Acquire a complete interface pin set atomically. Validate every pin
+    // before changing any ownership state, so failure leaves the set untouched.
+    bool acquirePins(const uint8_t* gpios, size_t count,
+                     GpioOwner owner, uint16_t ownerId = 0) {
+        if (!gpios || count == 0 || count > BOARD_PIN_COUNT ||
+            owner == GpioOwner::NONE) return false;
+
+        int indices[BOARD_PIN_COUNT];
+        for (size_t i = 0; i < count; ++i) {
+            if (!isBoardPinExposed(gpios[i]) || isPinReserved(gpios[i]))
+                return false;
+
+            for (size_t j = 0; j < i; ++j)
+                if (gpios[j] == gpios[i]) return false;
+
+            const int index = findPinIndex(gpios[i]);
+            if (index < 0 || pinOwners[index] != GpioOwner::NONE ||
+                pinStates[index].configured) return false;
+            indices[i] = index;
+        }
+
+        for (size_t i = 0; i < count; ++i) {
+            const size_t index = static_cast<size_t>(indices[i]);
+            pinOwners[index] = owner;
+            pinOwnerIds[index] = ownerId;
+            pinStates[index].configured = false;
+            pinStates[index].mode = GpioMode::UNCONFIGURED;
+            valueValid[index] = false;
+        }
+        return true;
+    }
+
+    // Release is all-or-nothing. Every pin must match the exact owner and ID
+    // before any pin is returned to the free pool.
+    bool releasePins(const uint8_t* gpios, size_t count,
+                     GpioOwner owner, uint16_t ownerId = 0) {
+        if (!gpios || count == 0 || count > BOARD_PIN_COUNT ||
+            owner == GpioOwner::NONE) return false;
+
+        int indices[BOARD_PIN_COUNT];
+        for (size_t i = 0; i < count; ++i) {
+            for (size_t j = 0; j < i; ++j)
+                if (gpios[j] == gpios[i]) return false;
+
+            const int index = findPinIndex(gpios[i]);
+            if (index < 0 || pinOwners[index] != owner ||
+                pinOwnerIds[index] != ownerId) return false;
+            indices[i] = index;
+        }
+
+        for (size_t i = 0; i < count; ++i) {
+            const size_t index = static_cast<size_t>(indices[i]);
+            pinMode(gpios[i], INPUT);
+            pinOwners[index] = GpioOwner::NONE;
+            pinOwnerIds[index] = 0;
+            pinStates[index].configured = false;
+            pinStates[index].mode = GpioMode::UNCONFIGURED;
+            valueValid[index] = false;
+        }
+
+        for (size_t i = 0; i < count; ++i)
+            notifyOwnershipChange(static_cast<size_t>(indices[i]));
         return true;
     }
 
