@@ -150,7 +150,8 @@ void setup() {
     webSettings.begin();
     wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
     webServer.begin(wifiManager, gpioManager, adcManager, webSettings,
-                    externalReset, onboardLed, deepSleep, peripheralManager);
+                    externalReset, onboardLed, deepSleep, peripheralManager,
+                    interfaceResourceManager, interfaceConfig, interfaceConfigStore);
     webSocket.begin(wifiManager, gpioManager, adcManager, externalReset, peripheralManager);
 
     Serial.println("[SYSTEM] Initialization completed.");

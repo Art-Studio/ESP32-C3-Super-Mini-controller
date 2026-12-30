@@ -19,6 +19,10 @@
 #include "../modules/ExternalResetManager.h"
 #include "../modules/DeepSleepManager.h"
 #include "../modules/PeripheralManager.h"
+#include "../modules/InterfaceConfig.h"
+#include "../modules/InterfaceConfigStore.h"
+#include "../modules/InterfaceResourceManager.h"
+#include "InterfaceApi.h"
 
 class ControllerWebServer {
 public:
@@ -30,7 +34,10 @@ public:
         ControllerExternalReset& reset,
         ControllerOnboardLed& led,
         ControllerDeepSleep& sleep,
-        ControllerPeripheralManager& peripherals
+        ControllerPeripheralManager& peripherals,
+        ControllerInterfaceResourceManager& interfaceResources,
+        InterfaceConfig& interfaces,
+        ControllerInterfaceConfigStore& interfaceStore
     ) {
         if (started) return;
 
@@ -43,6 +50,7 @@ public:
         deepSleep = &sleep;
         peripheralManager = &peripherals;
         peripheralApi.begin(server, peripherals, gpio);
+        interfaceApi.begin(server, interfaces, interfaceStore, interfaceResources);
 
         server.on("/", HTTP_GET, [this]() { sendSettingsPage(); });
         server.on("/api/web-settings", HTTP_POST, [this]() { saveWebSettings(); });
@@ -106,6 +114,7 @@ private:
     ControllerPeripheralManager* peripheralManager = nullptr;
     ControllerDeepSleep* deepSleep = nullptr;
     ControllerPeripheralApi peripheralApi;
+    ControllerInterfaceApi interfaceApi;
 
     bool started = false;
     bool restartPending = false;
@@ -496,6 +505,7 @@ private:
 
     void handleNotFound() {
         if (peripheralApi.handleNotFound(server)) return;
+        if (interfaceApi.handleNotFound(server)) return;
 
         const String uri = server.uri();
         const String prefix = "/api/gpio/";
