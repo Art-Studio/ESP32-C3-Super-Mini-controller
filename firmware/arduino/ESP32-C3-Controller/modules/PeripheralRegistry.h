@@ -34,6 +34,13 @@ struct PeripheralRuntimeState {
     uint16_t adcRaw = 0;
     uint32_t adcVoltageMv = 0;
     bool adcDataValid = false;
+
+    // Runtime-only PWM state. Duty is an integer in [0, pwmMaxDuty].
+    uint32_t pwmDuty = 0;
+    uint32_t pwmMaxDuty = 0;
+    uint32_t pwmFrequency = 0;
+    uint8_t pwmResolution = 0;
+    bool pwmDataValid = false;
 };
 
 class ControllerPeripheralRegistry {

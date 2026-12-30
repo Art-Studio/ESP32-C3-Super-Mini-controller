@@ -81,5 +81,5 @@ export const enterDeepSleep = durationSeconds =>
 export const setPeripheralValue = (id, value) =>
     request(`/api/peripherals/${encodeURIComponent(id)}/value`, {
         method: 'PUT',
-        body: JSON.stringify({ value: Boolean(value) })
+        body: JSON.stringify({ value })
     });

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
+#include <ArduinoJson.h>
 
 #include "../config/Pins.h"
 #include "AdcManager.h"
@@ -14,6 +15,7 @@
 #include "PeripheralConfigStore.h"
 #include "PeripheralRegistry.h"
 #include "ExternalResetManager.h"
+#include "PwmManager.h"
 
 enum class PeripheralEventType : uint8_t { ADDED, REMOVED, CHANGED, VALUE_CHANGED };
 
@@ -261,6 +263,29 @@ public:
         return true;
     }
 
+    bool setPwmDuty(uint8_t gpio, uint32_t duty) {
+        if (!ready()) return false;
+        const int index = desiredConfig.findByGpio(gpio);
+        if (index < 0) return false;
+        const PeripheralAssignment& assignment = desiredConfig.assignments[index];
+        if (!assignment.enabled || assignment.type != PeripheralType::PWM ||
+            !pwmManager.isAttached(gpio) || duty > pwmManager.maxDuty(gpio)) return false;
+        if (!pwmManager.setDuty(gpio, duty)) return false;
+
+        PeripheralRuntimeState runtime;
+        if (!registry.getByGpio(gpio, runtime)) fillState(assignment, runtime);
+        const bool changed = !runtime.pwmDataValid || runtime.pwmDuty != duty;
+        runtime.status = PeripheralLifecycle::RUNNING;
+        runtime.pwmDataValid = true;
+        runtime.pwmDuty = duty;
+        runtime.pwmMaxDuty = pwmManager.maxDuty(gpio);
+        runtime.pwmFrequency = pwmManager.frequency(gpio);
+        runtime.pwmResolution = pwmManager.resolution(gpio);
+        registry.upsert(runtime);
+        if (changed) notify(PeripheralEventType::VALUE_CHANGED, assignment, runtime);
+        return true;
+    }
+
     bool setDigitalOutput(uint8_t gpio, bool value) {
         if (!ready()) return false;
         const int index = desiredConfig.findByGpio(gpio);
@@ -328,6 +353,7 @@ private:
     ControllerAdcManager* adcManager = nullptr;
     ControllerPeripheralConfigStore* configStore = nullptr;
     ControllerExternalReset* externalReset = nullptr;
+    ControllerPwmManager pwmManager;
     bool resetLastRawState = HIGH;
     bool resetStableState = HIGH;
     unsigned long resetLastDebounceTime = 0;
@@ -528,11 +554,41 @@ private:
             case PeripheralType::DIGITAL_INPUT_PULLUP:
             case PeripheralType::DIGITAL_INPUT_PULLDOWN:
             case PeripheralType::ADC:
-            case PeripheralType::PWM:
                 return true;
+            case PeripheralType::PWM:
+                return isValidPwmSettings(a.settingsJson);
             default:
                 return false;
         }
+    }
+
+    bool isValidPwmSettings(const char* settingsJson) const {
+        uint32_t frequency = 5000;
+        uint8_t resolution = 8;
+        JsonDocument settings;
+        const DeserializationError error = deserializeJson(settings, settingsJson);
+        if (error || !settings.is<JsonObject>()) return false;
+        if (settings.containsKey("frequency")) {
+            if (!settings["frequency"].is<uint32_t>()) return false;
+            frequency = settings["frequency"].as<uint32_t>();
+        }
+        if (settings.containsKey("resolution")) {
+            if (!settings["resolution"].is<uint8_t>()) return false;
+            resolution = settings["resolution"].as<uint8_t>();
+        }
+        return ControllerPwmManager::isValidConfiguration(frequency, resolution);
+    }
+
+    void readPwmSettings(const char* settingsJson,
+                         uint32_t& frequency, uint8_t& resolution) const {
+        frequency = 5000;
+        resolution = 8;
+        JsonDocument settings;
+        if (deserializeJson(settings, settingsJson) || !settings.is<JsonObject>()) return;
+        if (settings["frequency"].is<uint32_t>())
+            frequency = settings["frequency"].as<uint32_t>();
+        if (settings["resolution"].is<uint8_t>())
+            resolution = settings["resolution"].as<uint8_t>();
     }
 
     GpioMode toGpioMode(PeripheralType type) const {
@@ -596,8 +652,40 @@ private:
         }
 
         if (a.type == PeripheralType::PWM) {
-            setError(a, "PERIPHERAL_EXECUTOR_UNAVAILABLE",
-                     "PWM peripheral executor is not implemented yet.");
+            if (!isValidPwmSettings(a.settingsJson)) {
+                setError(a, "PWM_SETTINGS_INVALID",
+                         "PWM settings must use frequency 1-40000 Hz and resolution 1-14 bits.");
+                return false;
+            }
+            uint32_t frequency = 5000;
+            uint8_t resolution = 8;
+            readPwmSettings(a.settingsJson, frequency, resolution);
+            if (!gpioManager->acquirePin(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
+                setError(a, "GPIO_OWNED",
+                         "GPIO is reserved or owned by another runtime component.");
+                return false;
+            }
+            if (!gpioManager->configurePinOwned(a.gpio, GpioMode::MODE_OUTPUT,
+                                                 GpioOwner::PERIPHERAL, ownerId)) {
+                gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId);
+                setError(a, "PWM_GPIO_CONFIG_FAILED", "GPIO output configuration failed.");
+                return false;
+            }
+            if (!pwmManager.begin(a.gpio, frequency, resolution)) {
+                gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId);
+                setError(a, "PWM_START_FAILED",
+                         "LEDC could not allocate or configure a PWM channel for this GPIO.");
+                return false;
+            }
+            state.status = PeripheralLifecycle::RUNNING;
+            state.pwmDataValid = true;
+            state.pwmDuty = 0;
+            state.pwmMaxDuty = pwmManager.maxDuty(a.gpio);
+            state.pwmFrequency = frequency;
+            state.pwmResolution = resolution;
+            registry.upsert(state);
+            Serial.printf("[PeripheralManager] PWM %s started on GPIO%u (%lu Hz, %u-bit).\n",
+                state.id, a.gpio, static_cast<unsigned long>(frequency), resolution);
             return true;
         }
 
@@ -655,7 +743,11 @@ private:
                          "ADC channel could not release its GPIO ownership.");
                 return false;
             }
-        } else if (a.type != PeripheralType::PWM) {
+        } else {
+            if (a.type == PeripheralType::PWM && !pwmManager.end(a.gpio)) {
+                setError(a, "PWM_STOP_FAILED", "LEDC channel could not be detached.");
+                return false;
+            }
             if (gpioManager->isOwnedBy(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
                 if (!gpioManager->releasePin(a.gpio, GpioOwner::PERIPHERAL, ownerId)) {
                     setError(a, "PERIPHERAL_STOP_FAILED",

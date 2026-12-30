@@ -368,6 +368,18 @@ private:
             state["adc_raw"] = nullptr;
             state["adc_voltage_mv"] = nullptr;
         }
+        state["pwm_valid"] = runtime.pwmDataValid;
+        if (runtime.pwmDataValid) {
+            state["pwm_duty"] = runtime.pwmDuty;
+            state["pwm_max_duty"] = runtime.pwmMaxDuty;
+            state["pwm_frequency"] = runtime.pwmFrequency;
+            state["pwm_resolution"] = runtime.pwmResolution;
+        } else {
+            state["pwm_duty"] = nullptr;
+            state["pwm_max_duty"] = nullptr;
+            state["pwm_frequency"] = nullptr;
+            state["pwm_resolution"] = nullptr;
+        }
     }
 
     void sendPeripheralChanged(

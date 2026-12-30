@@ -1,8 +1,8 @@
 # Hardware Test Bench
 
-**Platform:** ESP32-C3 Super Mini  
-**Test Bench Version:** 1.2  
-**Firmware:** ESP32-C3 Controller  
+**Platform:** ESP32-C3 Super Mini
+**Test Bench Version:** 1.2
+**Firmware:** ESP32-C3 Controller
 **Hardware Logic:** 3.3 V
 
 ## 1. Test Equipment
@@ -75,13 +75,25 @@ The authoritative board pin configuration is maintained in `config/Pins.h`. The 
 - [ ] Reassign the same GPIO as normal `OUTPUT` and verify LOW/HIGH behavior is unchanged.
 - [ ] Confirm the mode is not reported as an input and is not sampled by GPIO polling.
 
-### PWM
+### PWM — Phase 3.4 implementation / hardware acceptance
 
-- [ ] LED brightness control
-- [ ] Duty-cycle adjustment
-- [ ] Frequency adjustment
-- [ ] Multiple PWM channels
-- [ ] PWM stability
+- [ ] Attach PWM to an available GPIO with 5000 Hz / 8-bit settings.
+- [ ] Confirm runtime reports `status: running`, `pwm_valid: true`, `pwm_max_duty: 256`, `pwm_duty: 0`.
+- [ ] Connect an LED through a 200–330 Ω current-limiting resistor and confirm it starts OFF.
+- [ ] Set duty to 64, 128 and 192; confirm brightness increases monotonically. At 8-bit resolution the full range is 0–256 in Core 4.0.x.
+- [ ] Set duty to 256; confirm full brightness. Set duty to 0; confirm OFF.
+- [ ] Confirm `GET /api/peripherals` reports the new duty after each write.
+- [ ] Change frequency to 1000 Hz and resolution to 10 bits; confirm `pwm_max_duty: 1024` and duty control follows the new range.
+- [ ] Reject invalid frequency/resolution and duty greater than `pwm_max_duty` without changing the active configuration.
+- [ ] Attach PWM on a second available GPIO and confirm both channels operate independently.
+- [ ] Reboot and confirm PWM assignments/settings restore with initial duty 0.
+- [ ] Disable PWM; confirm LEDC detaches and GPIO ownership is released.
+- [ ] Re-enable PWM; confirm channel starts at duty 0.
+- [ ] Detach PWM; confirm GPIO becomes available and can be assigned as OUTPUT.
+- [ ] Confirm WebSocket `peripheral_value_changed` carries PWM duty updates.
+- [ ] Confirm OUTPUT, OUTPUT_OPEN_DRAIN, ADC and Reset regressions still pass.
+
+See [`pwm.md`](pwm.md) for API and electrical details.
 
 ### System Functions
 

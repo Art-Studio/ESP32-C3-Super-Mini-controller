@@ -12,7 +12,7 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [ ] Verify Reset enable/disable, GPIO reassignment, conflict rollback, NVS restore and Deep Sleep on hardware.
 - [x] 3.3 Implement `OUTPUT_OPEN_DRAIN` GPIO mode, assignment persistence, owner-aware runtime writes, REST control and Dashboard controls.
 - [ ] 3.3 Verify open-drain electrical behavior, release state, persistence and regression behavior on hardware.
-- [ ] 3.4 Implement PWM runtime.
+- [x] 3.4 Implement PWM runtime (Arduino-ESP32 Core 4.0.0); hardware acceptance remains open.
 - [ ] 3.5 Define bus-level Wire / SPI / Serial resource models.
 
 ## Phase 1 — Project foundation and connectivity
@@ -161,10 +161,10 @@ This roadmap reflects the current repository implementation, the hardware verifi
 
 ## Phase 8 — PWM
 
-- [ ] Implement PWM executor using ESP32-C3 LEDC.
-- [ ] Validate frequency, resolution, duty cycle and LEDC resource allocation.
-- [ ] Route PWM lifecycle through PeripheralManager.
-- [ ] Add PWM device state and WebSocket updates.
+- [x] Implement PWM executor using ESP32-C3 LEDC and Arduino-ESP32 Core 4.0.0 API.
+- [x] Validate frequency, resolution and duty-cycle bounds; LEDC attach validates hardware allocation.
+- [x] Route PWM lifecycle through PeripheralManager and GpioManager ownership.
+- [x] Add PWM runtime state and WebSocket updates.
 - [ ] Verify LED brightness, duty-cycle adjustment, frequency and multiple channels on hardware.
 
 ## Phase 9 — I²C and SPI
@@ -207,7 +207,7 @@ This roadmap reflects the current repository implementation, the hardware verifi
 
 1. Complete browser/hardware acceptance of the Phase 6 Dashboard and all peripheral WebSocket events.
 2. Verify ADC voltage accuracy across the effective input range.
-3. Implement and test the PWM executor.
+3. Complete PWM hardware acceptance (multiple channels, frequency and duty stability).
 4. Add I²C and SPI bus-level resource management.
 5. Implement authentication, authorization and external integrations.
 

@@ -62,7 +62,7 @@ The target architecture separates responsibilities:
 
 The Dashboard presents assignment and runtime information together in each GPIO card; there is no separate Peripherals navigation tab. The generic `/api/peripherals` model remains available to REST and WebSocket clients. I²C and SPI will use bus-level resource models rather than treating each bus signal as an independent peripheral.
 
-**Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints, peripheral WebSocket notifications and the device-centric Dashboard migration are implemented. Browser/hardware acceptance of the migrated Dashboard remains to be completed. PWM execution and I²C/SPI support remain future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
+**Status:** owner-aware GPIO resources, versioned peripheral configuration, runtime registry/manager, dynamic ADC channels, generic REST endpoints, peripheral WebSocket notifications and the device-centric Dashboard migration are implemented. Browser/hardware acceptance of the migrated Dashboard remains to be completed. PWM/LEDC execution is implemented for Arduino-ESP32 Core 4.0.0; physical PWM acceptance remains open. I²C/SPI support remains future work. See [`docs/peripheral-management.md`](docs/peripheral-management.md) for the architecture and current contract.
 
 ### External Software Reset (configurable GPIO)
 
@@ -319,11 +319,12 @@ Implemented:
 - Dynamic peripheral assignments with NVS persistence, owner-aware GPIO lifecycle and generic REST endpoints.
 - Device-centric GPIO and Peripherals Dashboard views with WebSocket-driven lifecycle/value updates and an event monitor.
 - ADC monitoring through dynamically registered channels, REST endpoint and WebSocket integration.
+- PWM/LEDC execution for Arduino-ESP32 Core 4.0.0, including persistent frequency/resolution settings, REST duty writes and WebSocket runtime telemetry.
 - Independent potentiometer operation and ADC operation while Wi-Fi is connected, verified on hardware.
 
 Planned / not yet implemented:
 
-- PWM executor and hardware verification.
+- PWM hardware verification (the LEDC executor and Dashboard control are implemented).
 - I²C and SPI bus-level resource management and device integration.
 
 Still requiring additional verification or implementation:

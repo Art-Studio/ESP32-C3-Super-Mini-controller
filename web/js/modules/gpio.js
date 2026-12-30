@@ -161,6 +161,33 @@ function createAssignmentForm(pin, assignment, onMutation) {
     enabledText.textContent = 'Enabled';
     enabledLabel.append(enabledInput, enabledText);
 
+    const pwmSettings = document.createElement('div');
+    pwmSettings.className = 'pwm-settings';
+    const frequencyLabel = document.createElement('label');
+    frequencyLabel.className = 'field-label';
+    frequencyLabel.textContent = 'PWM FREQUENCY (Hz)';
+    const frequencyInput = document.createElement('input');
+    frequencyInput.className = 'text-input';
+    frequencyInput.type = 'number';
+    frequencyInput.min = '1';
+    frequencyInput.max = '40000';
+    frequencyInput.step = '1';
+    frequencyInput.value = String(assignment?.settings?.frequency ?? 5000);
+    frequencyLabel.append(frequencyInput);
+    const resolutionLabel = document.createElement('label');
+    resolutionLabel.className = 'field-label';
+    resolutionLabel.textContent = 'PWM RESOLUTION (bits)';
+    const resolutionInput = document.createElement('input');
+    resolutionInput.className = 'text-input';
+    resolutionInput.type = 'number';
+    resolutionInput.min = '1';
+    resolutionInput.max = '14';
+    resolutionInput.step = '1';
+    resolutionInput.value = String(assignment?.settings?.resolution ?? 8);
+    resolutionLabel.append(resolutionInput);
+    pwmSettings.append(frequencyLabel, resolutionLabel);
+    pwmSettings.hidden = typeSelect.value !== 'PWM';
+
     const preview = document.createElement('div');
     preview.className = 'peripheral-values gpio-preview';
     const updatePreview = () => {
@@ -168,6 +195,7 @@ function createAssignmentForm(pin, assignment, onMutation) {
         const p = document.createElement('p');
         p.className = 'peripheral-no-value';
         const type = typeSelect.value;
+        pwmSettings.hidden = type !== 'PWM';
         const labels = {
             INPUT: 'Digital input · live state is read from the GPIO.',
             INPUT_PULLUP: 'Digital input with internal pull-up · live state is read from the GPIO.',
@@ -175,7 +203,7 @@ function createAssignmentForm(pin, assignment, onMutation) {
             OUTPUT: 'Digital output · LOW/HIGH controls become available after attaching.',
             OUTPUT_OPEN_DRAIN: 'Open-drain output · LOW pulls the line down; HIGH releases it (external pull-up required).',
             ADC: 'Analog input · live ADC readings appear after attaching.',
-            PWM: 'PWM output · executor is not implemented yet.'
+            PWM: 'PWM output · adjustable LEDC duty cycle.'
         };
         p.textContent = labels[type] || 'Preview only.';
         preview.append(p);
@@ -209,7 +237,7 @@ function createAssignmentForm(pin, assignment, onMutation) {
         actions.append(remove);
     }
 
-    form.append(typeLabel, nameLabel, enabledLabel, preview, actions);
+    form.append(typeLabel, nameLabel, enabledLabel, pwmSettings, preview, actions);
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const deviceName = nameInput.value.trim();
@@ -217,13 +245,24 @@ function createAssignmentForm(pin, assignment, onMutation) {
             showError(form, 'Name must contain 1–32 characters.');
             return;
         }
-        setBusy(form, true);
         clearError(form);
+        const selectedType = typeSelect.value;
+        const settings = selectedType === 'PWM' ? {
+            frequency: Number(frequencyInput.value),
+            resolution: Number(resolutionInput.value)
+        } : (assignment?.settings || {});
+        if (selectedType === 'PWM' &&
+            (!Number.isInteger(settings.frequency) || settings.frequency < 1 || settings.frequency > 40000 ||
+             !Number.isInteger(settings.resolution) || settings.resolution < 1 || settings.resolution > 14)) {
+            showError(form, 'PWM frequency must be 1–40000 Hz and resolution 1–14 bits.');
+            return;
+        }
+        setBusy(form, true);
         try {
             await setPeripheralAssignment(gpio, {
-                type: typeSelect.value, name: deviceName,
+                type: selectedType, name: deviceName,
                 enabled: enabledInput.checked,
-                settings: assignment?.settings || {}
+                settings
             });
             delete form.dataset.dirty;
             await onMutation?.();
@@ -278,6 +317,45 @@ function appendRuntime(card, assignment, runtime) {
                 });
                 controls.append(button);
             });
+            panel.append(controls);
+        }
+    } else if (type === 'PWM') {
+        const valid = runtime.pwm_valid === true;
+        const duty = valid ? Number(runtime.pwm_duty) : 0;
+        const maxDuty = valid ? Number(runtime.pwm_max_duty) : 255;
+        const percent = valid && maxDuty > 0 ? duty / maxDuty * 100 : 0;
+        appendMetric(panel, 'DUTY CYCLE', valid ? `${percent.toFixed(1)}% (${duty}/${maxDuty})` : 'Waiting…');
+        if (valid) {
+            appendMetric(panel, 'FREQUENCY', `${runtime.pwm_frequency} Hz`);
+            appendMetric(panel, 'RESOLUTION', `${runtime.pwm_resolution} bit`);
+        }
+        if (assignment.enabled !== false && runtime.status === 'running' && valid) {
+            const controls = document.createElement('div');
+            controls.className = 'pwm-runtime-controls';
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = String(maxDuty);
+            slider.step = '1';
+            slider.value = String(duty);
+            slider.setAttribute('aria-label', 'PWM duty cycle');
+            const valueLabel = document.createElement('span');
+            valueLabel.className = 'pwm-duty-label';
+            valueLabel.textContent = `${percent.toFixed(1)}%`;
+            slider.addEventListener('input', () => {
+                valueLabel.textContent = `${(Number(slider.value) / maxDuty * 100).toFixed(1)}%`;
+            });
+            slider.addEventListener('change', async () => {
+                slider.disabled = true;
+                try {
+                    await setPeripheralValue(`gpio-${assignment.gpio}`, Number(slider.value));
+                    await refreshCardRuntime(card, assignment.gpio);
+                } catch (error) {
+                    showRuntimeError(panel, error.message);
+                    slider.disabled = false;
+                }
+            });
+            controls.append(slider, valueLabel);
             panel.append(controls);
         }
     } else if (['INPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN'].includes(type)) {

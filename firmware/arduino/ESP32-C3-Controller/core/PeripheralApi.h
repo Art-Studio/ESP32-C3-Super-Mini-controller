@@ -86,7 +86,7 @@ public:
                 return true;
             }
             if (action == "value" && webServer.method() == HTTP_PUT) {
-                updateDigitalValue(gpio);
+                updatePeripheralValue(gpio);
                 return true;
             }
 
@@ -206,6 +206,18 @@ private:
         } else {
             runtime["adc_raw"] = nullptr;
             runtime["adc_voltage_mv"] = nullptr;
+        }
+        runtime["pwm_valid"] = state.pwmDataValid;
+        if (state.pwmDataValid) {
+            runtime["pwm_duty"] = state.pwmDuty;
+            runtime["pwm_max_duty"] = state.pwmMaxDuty;
+            runtime["pwm_frequency"] = state.pwmFrequency;
+            runtime["pwm_resolution"] = state.pwmResolution;
+        } else {
+            runtime["pwm_duty"] = nullptr;
+            runtime["pwm_max_duty"] = nullptr;
+            runtime["pwm_frequency"] = nullptr;
+            runtime["pwm_resolution"] = nullptr;
         }
     }
 
@@ -422,7 +434,7 @@ private:
     }
 
 
-    void updateDigitalValue(uint8_t gpio) {
+    void updatePeripheralValue(uint8_t gpio) {
         const int index = findAssignment(gpio);
         if (index < 0) {
             sendError(404, "PERIPHERAL_NOT_FOUND",
@@ -431,28 +443,40 @@ private:
         }
         const PeripheralAssignment& assignment =
             peripheralManager->getDesiredConfig().assignments[index];
-        if (assignment.type != PeripheralType::DIGITAL_OUTPUT &&
-            assignment.type != PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN) {
-            sendError(409, "PERIPHERAL_NOT_OUTPUT",
-                      "Runtime value can only be changed for OUTPUT or OUTPUT_OPEN_DRAIN peripherals.");
-            return;
-        }
-
         JsonDocument request;
         const DeserializationError parseError =
             deserializeJson(request, server->arg("plain"));
-        if (parseError || !request.is<JsonObject>() ||
-            !request["value"].is<bool>()) {
-            sendError(400, "INVALID_JSON",
-                      "Expected JSON object with boolean value.");
+        if (parseError || !request.is<JsonObject>() || !request.containsKey("value")) {
+            sendError(400, "INVALID_JSON", "Expected JSON object with value.");
             return;
         }
 
-        if (!peripheralManager->setDigitalOutput(
-                gpio, request["value"].as<bool>())) {
-            sendError(409, "GPIO_WRITE_FAILED",
-                      "Output is disabled, not running, or no longer owned by this peripheral.");
-            return;
+        if (assignment.type == PeripheralType::PWM) {
+            if (!request["value"].is<uint32_t>()) {
+                sendError(400, "INVALID_PWM_DUTY", "PWM value must be an unsigned integer duty count.");
+                return;
+            }
+            if (!peripheralManager->setPwmDuty(gpio, request["value"].as<uint32_t>())) {
+                sendError(409, "PWM_WRITE_FAILED",
+                          "PWM is disabled, not running, or duty is outside the configured range.");
+                return;
+            }
+        } else {
+            if (assignment.type != PeripheralType::DIGITAL_OUTPUT &&
+                assignment.type != PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN) {
+                sendError(409, "PERIPHERAL_NOT_OUTPUT",
+                          "Runtime value can only be changed for OUTPUT, OUTPUT_OPEN_DRAIN or PWM peripherals.");
+                return;
+            }
+            if (!request["value"].is<bool>()) {
+                sendError(400, "INVALID_JSON", "Digital output value must be a boolean.");
+                return;
+            }
+            if (!peripheralManager->setDigitalOutput(gpio, request["value"].as<bool>())) {
+                sendError(409, "GPIO_WRITE_FAILED",
+                          "Output is disabled, not running, or no longer owned by this peripheral.");
+                return;
+            }
         }
         sendAssignmentResult(gpio, 200);
     }

@@ -130,15 +130,22 @@ function createPeripheralCard(device, onMutation) {
         fill.style.width = `${percentage}%`;
         meter.appendChild(fill);
         details.appendChild(meter);
+    } else if (type === 'PWM' && runtime.pwm_valid) {
+        const maxDuty = Number(runtime.pwm_max_duty) || 0;
+        const duty = Number(runtime.pwm_duty) || 0;
+        const percent = maxDuty > 0 ? duty / maxDuty * 100 : 0;
+        appendMetric(details, 'DUTY CYCLE', `${percent.toFixed(1)}% (${duty}/${maxDuty})`);
+        appendMetric(details, 'FREQUENCY', `${runtime.pwm_frequency} Hz`);
+        appendMetric(details, 'RESOLUTION', `${runtime.pwm_resolution} bit`);
     } else if (runtime.value_valid) {
         appendMetric(details, 'VALUE', runtime.value ? 'HIGH' : 'LOW');
     } else {
         const message = document.createElement('p');
         message.className = 'peripheral-no-value';
         message.textContent = type === 'PWM'
-            ? 'PWM executor is not implemented yet.'
-            : type === 'OUTPUT'
-                ? 'Digital output is assigned. Runtime value control is not exposed by the current API yet.'
+            ? 'PWM runtime is not available. Check the device error status.'
+            : type === 'OUTPUT' || type === 'OUTPUT_OPEN_DRAIN'
+                ? 'Digital output runtime value is not available.'
                 : 'No live value is currently available for this peripheral type.';
         details.appendChild(message);
     }

@@ -8,7 +8,7 @@ The browser loads dashboard CSS and JavaScript from externally hosted URLs. The 
 
 The board pin map and hardware restrictions are centralized in `firmware/arduino/ESP32-C3-Controller/config/Pins.h`. Shared JSON helpers are in `firmware/arduino/ESP32-C3-Controller/core/JsonHelpers.h`.
 
-The firmware is moving from fixed peripheral assignments to **Dynamic Peripheral Management**. This is an approved target architecture, not yet an implemented feature. The current code still contains the fixed ADC assignment described in Section 8.
+The firmware uses **Dynamic Peripheral Management** for GPIO assignments, ADC and PWM. The generic lifecycle, registry, REST/WebSocket contracts and Dashboard are implemented. I²C/SPI bus management remains planned.
 
 ## 2. Architecture principles
 
@@ -83,7 +83,7 @@ Specialized managers are executors:
 | Manager | Responsibility |
 |---|---|
 | `AdcManager` | ADC channel setup, sampling, filtering and measurement state |
-| `PwmManager` | LEDC channel setup, frequency, resolution and duty cycle |
+| `PwmManager` | LEDC channel setup, frequency, resolution and duty cycle (Arduino-ESP32 Core 4.0.0 pin-based API) |
 | `I2cManager` | I²C bus setup, SDA/SCL ownership and device operations |
 | `SpiManager` | SPI bus setup, signal ownership and device operations |
 
@@ -193,7 +193,7 @@ The current firmware includes:
 - `WebSocketManager` subscriptions to GPIO, ADC, Reset and PeripheralManager callbacks.
 - WebSocket `initial_state` data containing `system`, `gpio`, `adc` and `peripherals`, plus peripheral lifecycle/value notifications.
 
-`OUTPUT_OPEN_DRAIN` is implemented as a GpioManager mode and a PeripheralManager assignment. LOW sinks the line; HIGH releases it (high impedance), so a 3.3 V external pull-up is required for a stable HIGH. PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management remain future work. The Dashboard now consumes the generic GPIO assignment and Peripherals models; its browser/hardware acceptance is tracked separately. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational.
+`OUTPUT_OPEN_DRAIN` is implemented as a GpioManager mode and a PeripheralManager assignment. LOW sinks the line; HIGH releases it (high impedance), so a 3.3 V external pull-up is required for a stable HIGH. PWM uses the Core 4.0.0 pin-based LEDC API through `PwmManager`, with runtime ownership, settings persistence, duty control and WebSocket telemetry. I²C/SPI bus management remain future work. The Dashboard now consumes the generic GPIO assignment and Peripherals models; its browser/hardware acceptance is tracked separately. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational.
 
 ## 9. Target startup sequence
 
@@ -241,7 +241,7 @@ The GPIO-card Dashboard must be data-driven from the registry/API. Adding PWM, I
 
 HTTP server: port 80. WebSocket server: port 81.
 
-Current REST and WebSocket contracts are implemented. The Dashboard uses REST for initial snapshots and commands, and WebSocket for live lifecycle/value updates. Additional hardware executors (PWM, I²C and SPI) remain future work.
+Current REST and WebSocket contracts are implemented. The Dashboard uses REST for initial snapshots and commands, and WebSocket for live lifecycle/value updates. PWM software execution is implemented; hardware acceptance remains open. I²C and SPI executors remain future work.
 
 Implemented WebSocket events include:
 

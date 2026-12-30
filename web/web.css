@@ -814,3 +814,10 @@ h2 { margin: 0 0 5px; font-size: 21px; } h3 { margin: 0 0 5px; }
         grid-row: 2;
     }
 }
+
+/* PWM controls */
+.pwm-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+.pwm-runtime-controls { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.pwm-runtime-controls input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent, #4f8cff); }
+.pwm-duty-label { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+@media (max-width: 520px) { .pwm-settings { grid-template-columns: 1fr; } }

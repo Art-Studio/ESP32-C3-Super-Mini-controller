@@ -1,7 +1,7 @@
 # Peripheral Management Specification
 
-**Status:** Backend implementation and the merged GPIO-card Dashboard are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications and type-specific live values inside GPIO cards. There is no separate Peripherals navigation tab. Browser/hardware acceptance of all four peripheral events remains open. Open-drain GPIO runtime is implemented; hardware acceptance is pending. PWM execution and I²C/SPI bus management remain future work.  
-**Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
+**Status:** Backend implementation and the merged GPIO-card Dashboard are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications and type-specific live values inside GPIO cards. There is no separate Peripherals navigation tab. Browser/hardware acceptance of all four peripheral events remains open. Open-drain GPIO runtime is implemented. PWM/LEDC execution is implemented for Arduino-ESP32 Core 4.0.0; hardware acceptance is pending. I²C/SPI bus management remains future work.
+**Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.
 **Configuration storage:** ESP32 Preferences API (NVS).
 
 ## 1. Purpose
@@ -19,7 +19,7 @@ The Peripherals section of the Dashboard represents devices, not a second GPIO l
 | PeripheralConfigStore | Versioned NVS serialization and migration | Start or stop hardware |
 | PeripheralRegistry | Runtime device records and status | Become a second persistent configuration source |
 | AdcManager | ADC setup, sampling and measurement values | Hard-code user GPIO assignments or save user configuration |
-| PwmManager | PWM/LEDC setup and output control | Claim GPIO outside GpioManager |
+| PwmManager | PWM/LEDC setup and output control using Arduino-ESP32 Core 4.0.0 | Claim GPIO outside GpioManager |
 | I2cManager | I²C bus lifecycle and device operations | Treat SDA/SCL as unrelated standalone devices |
 | SpiManager | SPI bus lifecycle and device operations | Claim pins outside the resource model |
 | System managers | Request system-owned resources (Reset, Deep Sleep, LED test) | Silently override active user assignments |
@@ -47,6 +47,8 @@ Example:
   "settings": {}
 }
 ```
+
+PWM configuration, REST duty semantics and hardware acceptance are specified in [`pwm.md`](pwm.md).
 
 Initial supported assignment types:
 
@@ -304,7 +306,7 @@ Implemented: the list is populated from `/api/peripherals` and `initial_state.da
 4. **ADC migration:** replace fixed GPIO1/GPIO3 channels with dynamic ADC assignments; preserve existing measurements and notifications.
 5. **API and WebSocket:** generic assignment and peripheral endpoints/events; retain compatibility during frontend migration.
 6. **Dashboard:** merge assignment configuration and peripheral runtime presentation into the corresponding GPIO cards; no separate Peripherals navigation tab.
-7. **PWM:** implement and test PWM executor.
+7. **PWM:** implement Core 4.0.0 LEDC executor, REST duty control, runtime telemetry and GPIO-card controls; complete hardware acceptance.
 8. **I²C/SPI:** add bus-level configuration, ownership and device discovery/management.
 9. **Security and resilience:** authentication/authorization, corrupted NVS tests, power-loss and conflict tests.
 
