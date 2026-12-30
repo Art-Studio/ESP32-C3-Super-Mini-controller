@@ -26,7 +26,7 @@ The external application is responsible for the attached device's protocol, regi
 6. Keep `PeripheralManager` as the central user-facing resource/lifecycle coordinator, or introduce a narrowly scoped `BusManager` beneath it if that avoids destabilizing existing GPIO peripheral code. The final implementation must preserve one authoritative resource arbitration path.
 7. Dedicated executors (`I2cManager`, `SpiManager`, `SerialManager`) perform hardware operations. They do not implement device-specific drivers.
 8. Persist interface configuration separately from existing `devices-cfg` data (proposed NVS namespace `bus-cfg`). Runtime buffers and received data are never persisted.
-9. Reserve UART0 (GPIO20 RX, GPIO21 TX) for the external API resource `uart-0`; keep firmware logging/CLI on USB Serial/JTAG via `Serial` with USB CDC On Boot enabled. Leave UART1 unused in this phase.
+9. Reserve UART0 exclusively for firmware logging/CLI over USB Serial/JTAG. Expose UART1 as the external API resource `uart-1`, using `Serial1` and explicit user-configured RX/TX pins; never rely on the Core's default UART1 pins.
 10. Preserve all existing GPIO, ADC, PWM, Reset and Deep Sleep behavior and API contracts.
 
 ## 3. Resource model
@@ -67,11 +67,11 @@ Example configuration (illustrative only; controller numbers and pins are not ap
       }
     },
     {
-      "id": "uart-0",
+      "id": "uart-1",
       "type": "UART",
       "enabled": true,
       "controller": 0,
-      "pins": { "tx": 21, "rx": 20 },
+      "pins": { "tx": 2, "rx": 3 }, // illustrative only; UART1 pins must be explicitly configured
       "settings": {
         "baud_rate": 115200,
         "data_bits": 8,
@@ -83,9 +83,9 @@ Example configuration (illustrative only; controller numbers and pins are not ap
 }
 ```
 
-The example I²C/SPI GPIOs are placeholders, not board recommendations. The UART0 mapping is fixed: TX=GPIO21 and RX=GPIO20. Actual valid mappings and API capabilities must be checked against `Pins.h`, ESP32-C3 capabilities and the selected Arduino-ESP32 Core 4.0.0 APIs.
+All GPIOs in the example are illustrative only, not board defaults. UART1 TX/RX must be explicitly configured from valid, exposed GPIOs; do not rely on Core defaults GPIO19/GPIO18 because they are not exposed on this board header. Actual valid mappings and API capabilities must be checked against `Pins.h`, ESP32-C3 capabilities and Arduino-ESP32 Core 4.0.0.
 
-Interface IDs should be stable, for example `i2c-0`, `spi-0` and `uart-0`. The initial `uart-0` resource has a fixed board mapping (TX=GPIO21, RX=GPIO20); these pins are not user-remappable in this phase. I²C/SPI IDs and their GPIO mappings remain configurable. Reassigning configurable pins must not change the interface identity.
+Interface IDs should be stable: `i2c-0`, `spi-0` and `uart-1`. UART1 uses explicit TX/RX GPIO assignments that are configurable; UART0 is reserved for firmware debug over USB Serial/JTAG and is not exposed through the interface API. I²C/SPI/UART1 GPIO mappings remain configurable. Reassigning pins must not change interface identity.
 
 ## 4. I²C — generic transaction API
 
@@ -139,8 +139,8 @@ UART is exposed as a generic bidirectional byte stream, not a protocol-specific 
 
 Configuration:
 
-- Hardware UART controller instance. The only user-accessible UART in this phase is UART0 (`uart-0`).
-- Fixed TX=GPIO21 and RX=GPIO20 mapping; no pin remapping in this phase.
+- Hardware UART controller 1. The only user-accessible UART in this phase is UART1 (`uart-1`).
+- Explicitly configured TX and RX GPIOs; do not rely on Core defaults (TX=GPIO19, RX=GPIO18), because those pins are not exposed on this board header.
 - Baud rate, data bits, parity and stop bits.
 - RX buffer size, bounded by available RAM and configured limits.
 
@@ -156,11 +156,11 @@ The RX buffer must be bounded. Define and expose overflow behavior (recommended:
 
 **UART allocation and debug separation:**
 
-- UART0 is the external API-controlled UART resource `uart-0`, fixed to TX=GPIO21 / RX=GPIO20, the two UART0 pins exposed on the ESP32-C3 Super Mini header. Both pins must be reserved atomically by this resource and must not be configurable as ordinary GPIO or assigned to another interface while `uart-0` exists.
-- Firmware logging and the interactive serial CLI remain on the native USB Serial/JTAG connection through `Serial`. The project build must have **USB CDC On Boot enabled** so `Serial` remains on USB and does not claim UART0. UART0 data operations must use the explicit UART0 hardware serial instance (`Serial0` / UART controller 0), not `Serial`.
-- UART1 is not reserved for debugging and is not exposed as a user interface in this phase; it remains unused and available for a possible future phase. Do not rely on Arduino's default UART1 pins (GPIO18/19), which are not exposed on this board's header.
-- The ESP32-C3 ROM bootloader may emit startup diagnostics on UART0 TX (GPIO21) before the application initializes. External UART clients must tolerate these initial bytes; firmware cannot guarantee a clean application-only stream from power-on.
-- Verify the exact USB CDC build option and `Serial0` behavior against Arduino-ESP32 Core 4.0.0 before implementation.
+- UART0 is reserved exclusively for firmware debug output and the interactive serial CLI over USB Serial/JTAG. Keep `Serial.begin(115200)` and existing debug/CLI behavior unchanged.
+- The project build must have **USB CDC On Boot enabled** and **USB Mode: Hardware CDC and JTAG** so `Serial` maps to USB Serial/JTAG rather than UART0.
+- The external API resource is UART1 (`uart-1`) and must use `Serial1` with explicit RX/TX GPIO arguments. Never expose, configure or access UART0 through the interface API.
+- UART1's Core defaults (RX=GPIO18, TX=GPIO19) are not exposed on this board header. Both UART1 pins must therefore be explicitly selected from valid exposed GPIOs and acquired atomically by `uart-1`.
+- The ESP32-C3 ROM bootloader may emit startup diagnostics on UART0 TX (GPIO21) before the application initializes; these remain on the UART0/debug path and do not change the UART1 allocation.
 
 ## 7. REST API direction
 
@@ -223,9 +223,8 @@ Before firmware implementation, verify against the exact ESP32-C3 Super Mini boa
 - Available I²C, SPI and UART controller instances and which are available to application code.
 - Arduino `Wire`, `SPI` and `HardwareSerial` initialization, pin-remapping and deinitialization APIs.
 - GPIO matrix routing constraints and valid signal combinations.
-- USB CDC On Boot configuration keeps `Serial` on USB Serial/JTAG; `Serial0` exclusively accesses UART0 on GPIO20/GPIO21.
-- UART0 ROM boot messages on GPIO21 and their impact on external clients.
-- UART1 remains unused in this phase; GPIO18/GPIO19 are not exposed on this board.
+- USB CDC On Boot configuration keeps `Serial` on USB Serial/JTAG and UART0 is not exposed through the interface API.
+- UART1 is exposed as `uart-1` through `Serial1`; RX/TX must be explicitly assigned because Core defaults GPIO18/GPIO19 are not exposed on this board.
 - SPI transaction API support for CS handling, transfer sizes and optional MISO.
 - I²C repeated-start and timeout support.
 - UART RX buffer behavior and non-blocking read support.
@@ -251,6 +250,6 @@ Do not infer controller counts, default pin mappings or supported frequencies fr
 - [x] Interface controller and GPIO ownership are separated and conflict-checked.
 - [x] SPI auxiliary signals such as DC/RESET are accounted for as owned GPIO resources.
 - [x] UART buffering is bounded and independent of network client speed.
-- [x] UART allocation agreed: UART0/GPIO20–21 for external API clients; USB Serial/JTAG for firmware debug; UART1 unused.
-- [ ] Exact ESP32-C3/Core 4.0.0 hardware and Arduino API capabilities verified, including USB CDC On Boot and `Serial0`.
-- [ ] Final REST payload encoding and transfer limits agreed before implementation.
+- [x] UART allocation agreed: UART0 exclusively for firmware debug over USB Serial/JTAG; UART1 (`uart-1`) for external API clients using explicit RX/TX pin mapping.
+- [x] ESP32-C3 / Arduino-ESP32 Core 4.0.0 hardware and Arduino API capabilities verified; see `phase-3.5-core-4.0.0-verification.md`.
+- [x] REST binary encoding and initial transfer/body limits agreed; Base64 is used for binary fields.
