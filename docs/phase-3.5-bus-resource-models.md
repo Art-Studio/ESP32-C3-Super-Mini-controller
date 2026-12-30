@@ -1,4 +1,4 @@
-# Phase 3.5 — API-controlled SPI / UART / I²C interfaces
+# Phase 3.5 — API-controlled SPI / UART / I²C interfaces 
 
 **Status:** approved design direction; specification only. No firmware implementation is included in this phase.
 
