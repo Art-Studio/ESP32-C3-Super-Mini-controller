@@ -126,12 +126,21 @@ public:
     }
 
     bool isRuntimeReserved(uint8_t gpio) const {
+        // Only system-owned pins are reported as RESERVED in GPIO metadata.
+        // User peripherals and ADC channels are occupied (USED), not reserved.
+        const GpioOwner owner = getPinOwner(gpio);
+        return owner == GpioOwner::EXTERNAL_RESET ||
+               owner == GpioOwner::DEEP_SLEEP ||
+               owner == GpioOwner::ONBOARD_LED;
+    }
+
+    bool isRuntimeOwned(uint8_t gpio) const {
         return getPinOwner(gpio) != GpioOwner::NONE;
     }
 
     // Legacy APIs intentionally reject every runtime-owned pin.
     bool configurePin(uint8_t gpio, GpioMode mode) {
-        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) {
+        if (isPinReserved(gpio) || isRuntimeOwned(gpio)) {
             Serial.printf("[GPIO] GPIO%u is reserved. Configuration rejected.\n", gpio);
             return false;
         }
@@ -139,12 +148,12 @@ public:
     }
 
     bool writePin(uint8_t gpio, bool value) {
-        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) return false;
+        if (isPinReserved(gpio) || isRuntimeOwned(gpio)) return false;
         return writePinInternal(gpio, value);
     }
 
     bool readPin(uint8_t gpio, uint8_t& value) const {
-        if (isPinReserved(gpio) || isRuntimeReserved(gpio)) return false;
+        if (isPinReserved(gpio) || isRuntimeOwned(gpio)) return false;
         return readPinInternal(gpio, value);
     }
 
