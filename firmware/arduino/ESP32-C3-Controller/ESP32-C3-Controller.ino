@@ -14,6 +14,8 @@
 #include "modules/PeripheralRegistry.h"
 #include "modules/PeripheralManager.h"
 #include "modules/InterfaceResourceManager.h"
+#include "modules/InterfaceConfig.h"
+#include "modules/InterfaceConfigStore.h"
 
 #include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
@@ -34,6 +36,8 @@ ControllerPeripheralConfigStore peripheralConfigStore;
 PeripheralConfig peripheralConfig;
 ControllerPeripheralManager peripheralManager;
 ControllerInterfaceResourceManager interfaceResourceManager;
+ControllerInterfaceConfigStore interfaceConfigStore;
+InterfaceConfig interfaceConfig;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -113,6 +117,21 @@ void setup() {
     gpioManager.begin();
     if (!interfaceResourceManager.begin(gpioManager))
         Serial.println("[InterfaceResources] Initialization failed.");
+
+    if (interfaceConfigStore.begin()) {
+        const InterfaceConfigLoadResult result = interfaceConfigStore.load(interfaceConfig);
+        if (result == InterfaceConfigLoadResult::OK ||
+            result == InterfaceConfigLoadResult::EMPTY) {
+            Serial.printf("[InterfaceConfig] Loaded %u interface configuration(s).\n",
+                static_cast<unsigned int>(interfaceConfig.count));
+        } else {
+            Serial.printf("[InterfaceConfig] Stored configuration rejected (code %u).\n",
+                static_cast<unsigned int>(result));
+            interfaceConfig.clear();
+        }
+    } else {
+        Serial.println("[InterfaceConfig] Store unavailable; interfaces remain unconfigured.");
+    }
 
     // ADC manager now initializes the ADC subsystem only. ADC GPIO channels
     // are created dynamically from the saved peripheral assignments below.
