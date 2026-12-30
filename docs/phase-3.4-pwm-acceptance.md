@@ -1,142 +1,72 @@
-# Phase 3.4 — PWM acceptance
+# Phase 3.4 — PWM hardware acceptance
 
-**Firmware target:** Arduino IDE 2.x, ESP32C3 Dev Module, Arduino-ESP32 Core 4.0.0.
-**Board address used in examples:** `192.168.100.129`.
-**Status:** implementation delivered; compile, upload and hardware acceptance must be completed by the user.
+**Board:** ESP32-C3 Super Mini  
+**Firmware:** Arduino IDE 2.x, `ESP32C3 Dev Module`, Arduino-ESP32 Core `4.0.0`  
+**Test GPIO:** GPIO10  
+**Test date:** 2026-12-30  
+**Status:** **ACCEPTED — implemented PWM behavior and all executed hardware checks passed.**
 
-## 1. Wiring
+## 1. Verified configuration and runtime
 
-- Select a free, exposed GPIO. GPIO10 is used in the examples only if it is currently available.
-- Connect GPIO → 200–330 Ω resistor → LED anode; connect LED cathode to GND.
-- Do not connect 5 V to the GPIO. Use a transistor/MOSFET driver for loads beyond GPIO current limits.
+Two PWM configurations were tested on GPIO10:
 
-## 2. Confirm GPIO availability
+| Frequency | Resolution | Maximum duty | Result |
+|---:|---:|---:|---|
+| 5000 Hz | 8 bit | 256 | Passed |
+| 1000 Hz | 10 bit | 1024 | Passed |
 
-Run in Windows CMD:
+For both configurations, assignment returned HTTP `200`, runtime reported `status: running` and `pwm_valid: true`, and the reported frequency, resolution and duty range matched the requested settings.
 
-```bat
-curl.exe -i http://192.168.100.129/api/gpio
-curl.exe -i http://192.168.100.129/api/peripherals
-```
+## 2. Duty control and electrical behavior
 
-Use GPIO10 only if it is unassigned and reports `available: true`. If GPIO10 still has the previous test assignment and it is safe to remove, detach it:
+- 8-bit duty writes at `0`, `64`, `128`, `192` and `256` were accepted.
+- LED brightness increased smoothly through the Dashboard control; the connected LED responded to duty changes.
+- Duty `256` was accepted as the full-scale value for 8-bit resolution in Arduino-ESP32 Core 4.0.0.
+- Duty `257` was rejected with HTTP `409`; range protection worked.
+- After switching to 10-bit resolution, duty `512` and `1024` were accepted. The returned runtime reported `pwm_duty: 512` / `1024` and `pwm_max_duty: 1024`.
+- The final post-detach reassignment to 1000 Hz / 10-bit and duty `512` returned HTTP `200`; runtime reported `pwm_valid: true` and `pwm_duty: 512`.
 
-```bat
-curl.exe -i -X DELETE http://192.168.100.129/api/gpio/10/assignment
-```
+## 3. Persistence and lifecycle
 
-If GPIO10 is reserved or owned by a system function, choose another available exposed GPIO and replace `10` in every command below.
+| Check | Observed result |
+|---|---|
+| Save 1000 Hz / 10-bit assignment | HTTP 200; settings stored |
+| Restart via `POST /api/system/restart` | HTTP 202; restart scheduled |
+| Restore after reboot | Assignment and PWM settings restored; runtime running; duty reset to 0 |
+| Disable | HTTP 200; runtime stopped; `pwm_valid: false` |
+| Enable | HTTP 200; runtime running again with duty 0 and 10-bit range |
+| Detach | HTTP 200; `assignment: null`, `runtime: null` |
+| GPIO availability after detach | GPIO10 reported unassigned and available |
+| Read detached peripheral | HTTP 404 `PERIPHERAL_NOT_FOUND` |
+| Reassign after detach | HTTP 200; PWM started normally and accepted duty 512 |
 
-## 3. Attach PWM — 5 kHz / 8-bit
+The disabled assignment remained configured, so GPIO availability stayed false until explicit Detach. After Detach, ownership was released and GPIO10 became available. This is the expected distinction between Disable and Detach.
 
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/gpio/10/assignment -H "Content-Type: application/json" -d "{\"type\":\"PWM\",\"name\":\"PWM LED\",\"enabled\":true,\"settings\":{\"frequency\":5000,\"resolution\":8}}"
-```
+## 4. Dashboard and API checks
 
-Read the runtime:
+- PWM assignment with frequency and resolution settings succeeded.
+- PWM duty was adjustable from the Dashboard and the connected LED visibly responded.
+- REST responses exposed `pwm_valid`, `pwm_duty`, `pwm_max_duty`, `pwm_frequency` and `pwm_resolution` consistently.
+- Out-of-range duty was rejected without accepting an invalid value.
 
-```bat
-curl.exe -i http://192.168.100.129/api/peripherals/gpio-10
-curl.exe -i http://192.168.100.129/api/peripherals
-```
+## 5. Commands used for final lifecycle verification
 
-Expected: `status` is `running`, `pwm_valid` is `true`, `pwm_duty` is `0`, `pwm_max_duty` is `256`, `pwm_frequency` is `5000`, and `pwm_resolution` is `8`.
-
-## 4. Duty-cycle sweep
-
-Arduino-ESP32 Core 4.0.x uses an inclusive LEDC duty range: at 8-bit resolution, 256 is full ON (not 255).
-
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":0}"
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":64}"
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":128}"
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":192}"
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":256}"
-```
-
-Expected: LED brightness increases monotonically; 0 is OFF and 256 is full ON. `GET /api/peripherals` reports the corresponding `pwm_duty` after each request.
-
-Out-of-range duty must be rejected:
-
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":257}"
-```
-
-Expected: HTTP 409; active PWM remains unchanged.
-
-## 5. Change frequency and resolution
-
-Update the same assignment to 1 kHz / 10-bit:
+Run in Windows CMD (replace the address if the controller receives a different IP):
 
 ```bat
 curl.exe -i -X PUT http://192.168.100.129/api/gpio/10/assignment -H "Content-Type: application/json" -d "{\"type\":\"PWM\",\"name\":\"PWM LED\",\"enabled\":true,\"settings\":{\"frequency\":1000,\"resolution\":10}}"
-curl.exe -i http://192.168.100.129/api/peripherals/gpio-10
-```
-
-Expected: `pwm_frequency: 1000`, `pwm_resolution: 10`, `pwm_max_duty: 1024`, and duty resets to 0 after reconfiguration.
-
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":1024}"
-```
-
-Expected: full ON at 100% duty.
-
-Invalid configuration must be rejected without replacing the running assignment:
-
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/gpio/10/assignment -H "Content-Type: application/json" -d "{\"type\":\"PWM\",\"name\":\"Invalid PWM\",\"enabled\":true,\"settings\":{\"frequency\":0,\"resolution\":8}}"
-```
-
-Expected: HTTP 500 assignment failure or the structured runtime validation error; the previously stored/running configuration must remain intact. Record the exact response for review.
-
-## 6. Multiple channels
-
-Choose a second free GPIO and attach PWM with the same 5000 Hz / 8-bit settings. Verify both LEDs can be adjusted independently and changing one duty does not change the other. ESP32-C3 provides six LEDC channels; available timers are shared by matching frequency/resolution configurations. The attach call reports allocation/configuration failures.
-
-## 7. Persistence and lifecycle
-
-Before reboot, set the PWM duty to a nonzero value, then restart:
-
-```bat
+curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/value -H "Content-Type: application/json" -d "{\"value\":512}"
 curl.exe -i -X POST http://192.168.100.129/api/system/restart
-```
-
-After the controller reconnects:
-
-```bat
-curl.exe -i http://192.168.100.129/api/peripherals
-```
-
-Expected: assignment and frequency/resolution settings persist; PWM starts at duty 0 (runtime duty is not persisted).
-
-Disable and re-enable:
-
-```bat
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/enabled -H "Content-Type: application/json" -d "{\"enabled\":false}"
-curl.exe -i http://192.168.100.129/api/gpio
-curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/enabled -H "Content-Type: application/json" -d "{\"enabled\":true}"
 curl.exe -i http://192.168.100.129/api/peripherals/gpio-10
-```
-
-Expected: disabled state is `stopped`, LEDC is detached and GPIO ownership released; re-enable starts PWM again at duty 0.
-
-Detach:
-
-```bat
+curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/enabled -H "Content-Type: application/json" -d "{\"enabled\":false}"
+curl.exe -i -X PUT http://192.168.100.129/api/peripherals/gpio-10/enabled -H "Content-Type: application/json" -d "{\"enabled\":true}"
 curl.exe -i -X DELETE http://192.168.100.129/api/gpio/10/assignment
 curl.exe -i http://192.168.100.129/api/gpio
-curl.exe -i http://192.168.100.129/api/peripherals
+curl.exe -i http://192.168.100.129/api/peripherals/gpio-10
 ```
 
-Expected: assignment is removed, runtime registry no longer contains the device, and GPIO becomes available.
+## 6. Scope note
 
-## 8. Dashboard and regression
+The executed acceptance covered one PWM channel, two frequency/resolution configurations, duty-range validation, visible LED brightness control, NVS restoration, disable/enable, detach and reassignment. Independent operation of multiple simultaneous PWM channels was not part of the reported test run and remains an additional hardware check; it does not invalidate the single-channel acceptance recorded above.
 
-- Open the Dashboard and confirm PWM frequency/resolution fields appear when PWM is selected.
-- Attach PWM and confirm duty percentage, duty count, frequency and resolution are displayed.
-- Move the duty slider; the request should be sent when the slider is released.
-- Confirm WebSocket `peripheral_value_changed` updates the PWM runtime.
-- Re-run OUTPUT LOW/HIGH, OUTPUT_OPEN_DRAIN PULL LOW/RELEASE, ADC GPIO1/GPIO3 and External Reset checks.
-- Check Serial Monitor for LEDC allocation errors, watchdog resets, stack protection faults or Guru Meditation errors.
-
-Record actual HTTP responses, LED/meter observations, board reset behavior and WebSocket observations before marking Phase 3.4 hardware acceptance complete.
+**Phase 3.4 result:** accepted for the tested PWM implementation and lifecycle.

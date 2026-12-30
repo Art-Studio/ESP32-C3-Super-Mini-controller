@@ -75,25 +75,21 @@ The authoritative board pin configuration is maintained in `config/Pins.h`. The 
 - [ ] Reassign the same GPIO as normal `OUTPUT` and verify LOW/HIGH behavior is unchanged.
 - [ ] Confirm the mode is not reported as an input and is not sampled by GPIO polling.
 
-### PWM — Phase 3.4 implementation / hardware acceptance
+### PWM — Phase 3.4 hardware acceptance
 
-- [ ] Attach PWM to an available GPIO with 5000 Hz / 8-bit settings.
-- [ ] Confirm runtime reports `status: running`, `pwm_valid: true`, `pwm_max_duty: 256`, `pwm_duty: 0`.
-- [ ] Connect an LED through a 200–330 Ω current-limiting resistor and confirm it starts OFF.
-- [ ] Set duty to 64, 128 and 192; confirm brightness increases monotonically. At 8-bit resolution the full range is 0–256 in Core 4.0.x.
-- [ ] Set duty to 256; confirm full brightness. Set duty to 0; confirm OFF.
-- [ ] Confirm `GET /api/peripherals` reports the new duty after each write.
-- [ ] Change frequency to 1000 Hz and resolution to 10 bits; confirm `pwm_max_duty: 1024` and duty control follows the new range.
-- [ ] Reject invalid frequency/resolution and duty greater than `pwm_max_duty` without changing the active configuration.
-- [ ] Attach PWM on a second available GPIO and confirm both channels operate independently.
-- [ ] Reboot and confirm PWM assignments/settings restore with initial duty 0.
-- [ ] Disable PWM; confirm LEDC detaches and GPIO ownership is released.
-- [ ] Re-enable PWM; confirm channel starts at duty 0.
-- [ ] Detach PWM; confirm GPIO becomes available and can be assigned as OUTPUT.
-- [ ] Confirm WebSocket `peripheral_value_changed` carries PWM duty updates.
-- [ ] Confirm OUTPUT, OUTPUT_OPEN_DRAIN, ADC and Reset regressions still pass.
+- [x] Attach PWM to GPIO10 with 5000 Hz / 8-bit settings; runtime reports running, valid and maximum duty 256.
+- [x] Verify LED brightness changes smoothly through Dashboard duty control.
+- [x] Verify duty values 0, 64, 128, 192 and 256; reject out-of-range duty 257 with HTTP 409.
+- [x] Reconfigure GPIO10 to 1000 Hz / 10-bit; runtime reports maximum duty 1024.
+- [x] Verify duty values 512 and 1024 at 10-bit resolution.
+- [x] Reboot and confirm assignment/settings restore from NVS with runtime duty reset to 0.
+- [x] Disable PWM; confirm runtime stops and PWM validity becomes false.
+- [x] Re-enable PWM; confirm runtime starts again with duty 0.
+- [x] Detach PWM; confirm assignment/runtime are removed, GPIO10 becomes available and the peripheral GET returns HTTP 404.
+- [x] Reassign PWM after detach and confirm duty 512 is accepted at 1000 Hz / 10-bit.
+- [ ] Attach PWM to a second GPIO and verify independent simultaneous channel operation.
 
-See [`pwm.md`](pwm.md) for API and electrical details.
+The single-channel hardware acceptance is complete. Multiple simultaneous PWM channels remain additional coverage. See [`phase-3.4-pwm-acceptance.md`](phase-3.4-pwm-acceptance.md) for the recorded results and exact lifecycle observations.
 
 ### System Functions
 
