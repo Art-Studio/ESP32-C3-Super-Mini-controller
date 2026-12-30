@@ -13,7 +13,7 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] 3.3 Implement `OUTPUT_OPEN_DRAIN` GPIO mode, assignment persistence, owner-aware runtime writes, REST control and Dashboard controls.
 - [ ] 3.3 Verify open-drain electrical behavior, release state, persistence and regression behavior on hardware.
 - [x] 3.4 Implement and accept PWM runtime on hardware (Arduino-ESP32 Core 4.0.0); see `phase-3.4-pwm-acceptance.md`.
-- [ ] 3.5 Define bus-level Wire / SPI / Serial resource models.
+- [x] 3.5 Define generic I²C / SPI / UART1 resource models, ownership, REST/WebSocket contract and Core 4.0.0 constraints; see `phase-3.5-bus-resource-models.md` and `phase-3.5-core-4.0.0-verification.md`.
 
 ## Phase 1 — Project foundation and connectivity
 
