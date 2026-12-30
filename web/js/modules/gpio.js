@@ -2,7 +2,7 @@ import { setPeripheralAssignment, deletePeripheralAssignment, setPeripheralValue
 
 const ADC_CAPABLE_GPIOS = new Set([0, 1, 2, 3, 4, 5]);
 const TYPES = [
-    ['INPUT', 'INPUT'], ['OUTPUT', 'OUTPUT'],
+    ['INPUT', 'INPUT'], ['OUTPUT', 'OUTPUT'], ['OUTPUT_OPEN_DRAIN', 'OUTPUT_OPEN_DRAIN'],
     ['INPUT_PULLUP', 'INPUT_PULLUP'], ['INPUT_PULLDOWN', 'INPUT_PULLDOWN'],
     ['ADC', 'Analog (ADC)'], ['PWM', 'PWM']
 ];
@@ -173,6 +173,7 @@ function createAssignmentForm(pin, assignment, onMutation) {
             INPUT_PULLUP: 'Digital input with internal pull-up · live state is read from the GPIO.',
             INPUT_PULLDOWN: 'Digital input with internal pull-down · live state is read from the GPIO.',
             OUTPUT: 'Digital output · LOW/HIGH controls become available after attaching.',
+            OUTPUT_OPEN_DRAIN: 'Open-drain output · LOW pulls the line down; HIGH releases it (external pull-up required).',
             ADC: 'Analog input · live ADC readings appear after attaching.',
             PWM: 'PWM output · executor is not implemented yet.'
         };
@@ -247,8 +248,12 @@ function appendRuntime(card, assignment, runtime) {
             meter.append(fill);
             panel.append(meter);
         }
-    } else if (type === 'OUTPUT') {
-        appendMetric(panel, 'OUTPUT', runtime.value_valid ? (runtime.value ? 'HIGH' : 'LOW') : 'Unknown');
+    } else if (type === 'OUTPUT' || type === 'OUTPUT_OPEN_DRAIN') {
+        const openDrain = type === 'OUTPUT_OPEN_DRAIN';
+        const outputLabel = openDrain
+            ? (runtime.value ? 'RELEASED (HIGH)' : 'LOW (SINK)')
+            : (runtime.value ? 'HIGH' : 'LOW');
+        appendMetric(panel, openDrain ? 'OPEN-DRAIN' : 'OUTPUT', runtime.value_valid ? outputLabel : 'Unknown');
         if (assignment.enabled !== false && runtime.status === 'running') {
             const controls = document.createElement('div');
             controls.className = 'assignment-actions gpio-output-controls';
@@ -256,7 +261,9 @@ function appendRuntime(card, assignment, runtime) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = `action-button ${value ? 'primary-button' : ''}`;
-                button.textContent = value ? 'HIGH' : 'LOW';
+                button.textContent = openDrain
+                    ? (value ? 'RELEASE (HIGH)' : 'PULL LOW')
+                    : (value ? 'HIGH' : 'LOW');
                 button.disabled = runtime.value_valid && Boolean(runtime.value) === value;
                 button.addEventListener('click', async () => {
                     controls.querySelectorAll('button').forEach(item => item.disabled = true);

@@ -193,7 +193,7 @@ The current firmware includes:
 - `WebSocketManager` subscriptions to GPIO, ADC, Reset and PeripheralManager callbacks.
 - WebSocket `initial_state` data containing `system`, `gpio`, `adc` and `peripherals`, plus peripheral lifecycle/value notifications.
 
-PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management remain future work. The Dashboard now consumes the generic GPIO assignment and Peripherals models; its browser/hardware acceptance is tracked separately. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational.
+`OUTPUT_OPEN_DRAIN` is implemented as a GpioManager mode and a PeripheralManager assignment. LOW sinks the line; HIGH releases it (high impedance), so a 3.3 V external pull-up is required for a stable HIGH. PWM is represented in the assignment model but its hardware executor is not implemented. I²C/SPI bus management remain future work. The Dashboard now consumes the generic GPIO assignment and Peripherals models; its browser/hardware acceptance is tracked separately. Existing Reset, Deep Sleep, GPIO and ADC behavior must remain operational.
 
 ## 9. Target startup sequence
 

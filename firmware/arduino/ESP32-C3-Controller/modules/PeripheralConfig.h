@@ -14,6 +14,7 @@ static constexpr size_t PERIPHERAL_SETTINGS_JSON_MAX_LENGTH = 128;
 enum class PeripheralType : uint8_t {
     DIGITAL_INPUT,
     DIGITAL_OUTPUT,
+    DIGITAL_OUTPUT_OPEN_DRAIN,
     DIGITAL_INPUT_PULLUP,
     DIGITAL_INPUT_PULLDOWN,
     ADC,
@@ -24,6 +25,7 @@ static inline const char* peripheralTypeToString(PeripheralType type) {
     switch (type) {
         case PeripheralType::DIGITAL_INPUT:          return "INPUT";
         case PeripheralType::DIGITAL_OUTPUT:         return "OUTPUT";
+        case PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN: return "OUTPUT_OPEN_DRAIN";
         case PeripheralType::DIGITAL_INPUT_PULLUP:   return "INPUT_PULLUP";
         case PeripheralType::DIGITAL_INPUT_PULLDOWN: return "INPUT_PULLDOWN";
         case PeripheralType::ADC:            return "ADC";
@@ -42,6 +44,8 @@ static inline bool peripheralTypeFromString(
         type = PeripheralType::DIGITAL_INPUT;
     } else if (strcmp(value, "OUTPUT") == 0) {
         type = PeripheralType::DIGITAL_OUTPUT;
+    } else if (strcmp(value, "OUTPUT_OPEN_DRAIN") == 0) {
+        type = PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN;
     } else if (strcmp(value, "INPUT_PULLUP") == 0) {
         type = PeripheralType::DIGITAL_INPUT_PULLUP;
     } else if (strcmp(value, "INPUT_PULLDOWN") == 0) {

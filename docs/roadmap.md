@@ -10,7 +10,8 @@ This roadmap reflects the current repository implementation, the hardware verifi
 - [x] Preserve the legacy defaults (`enabled=true`, GPIO0) for devices without the new `gpio` NVS key.
 - [x] Make Deep Sleep use and validate the configured External Reset GPIO as its active-LOW wake source.
 - [ ] Verify Reset enable/disable, GPIO reassignment, conflict rollback, NVS restore and Deep Sleep on hardware.
-- [ ] 3.3 Implement Open Drain runtime.
+- [x] 3.3 Implement `OUTPUT_OPEN_DRAIN` GPIO mode, assignment persistence, owner-aware runtime writes, REST control and Dashboard controls.
+- [ ] 3.3 Verify open-drain electrical behavior, release state, persistence and regression behavior on hardware.
 - [ ] 3.4 Implement PWM runtime.
 - [ ] 3.5 Define bus-level Wire / SPI / Serial resource models.
 

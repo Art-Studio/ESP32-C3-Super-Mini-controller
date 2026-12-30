@@ -1,6 +1,6 @@
 # Peripheral Management Specification
 
-**Status:** Backend implementation and the merged GPIO-card Dashboard are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications and type-specific live values inside GPIO cards. There is no separate Peripherals navigation tab. Browser/hardware acceptance of all four peripheral events remains open. PWM execution and I²C/SPI bus management remain future work.  
+**Status:** Backend implementation and the merged GPIO-card Dashboard are in place: versioned NVS config, runtime registry/manager, dynamic ADC migration, REST API, WebSocket peripheral notifications and type-specific live values inside GPIO cards. There is no separate Peripherals navigation tab. Browser/hardware acceptance of all four peripheral events remains open. Open-drain GPIO runtime is implemented; hardware acceptance is pending. PWM execution and I²C/SPI bus management remain future work.  
 **Target platform:** ESP32-C3 Super Mini, Arduino-ESP32.  
 **Configuration storage:** ESP32 Preferences API (NVS).
 
@@ -31,7 +31,7 @@ A basic single-pin assignment contains:
 | Field | Type | Meaning |
 |---|---|---|
 | `gpio` | unsigned integer | Physical GPIO number |
-| `type` | enum/string | `INPUT`, `OUTPUT`, `ADC`, `PWM`, etc. |
+| `type` | enum/string | `INPUT`, `OUTPUT`, `OUTPUT_OPEN_DRAIN`, `ADC`, `PWM`, etc. |
 | `name` | string | User-visible device name |
 | `enabled` | boolean | Whether the assignment should be started |
 | `settings` | object | Type-specific configuration |
@@ -52,6 +52,7 @@ Initial supported assignment types:
 
 - `INPUT`
 - `OUTPUT`
+- `OUTPUT_OPEN_DRAIN`
 - `INPUT_PULLUP`
 - `INPUT_PULLDOWN`
 - `ADC`
@@ -200,6 +201,19 @@ Runtime data:
 
 ADC sampling remains in `AdcManager`. The manager must support dynamically registered channels rather than a fixed `CHANNEL_COUNT = 2` and hard-coded GPIO1/GPIO3 table.
 
+### Open-drain output
+
+`OUTPUT_OPEN_DRAIN` is a GPIO peripheral mode. LOW actively pulls the line
+toward GND; HIGH releases the output transistor and leaves the line
+high-impedance. HIGH does not source 3.3 V. A suitable external pull-up to
+3.3 V is required for a stable HIGH level. Never connect an ESP32-C3 GPIO
+directly to 5 V.
+
+The mode uses the normal `PERIPHERAL` GPIO owner, NVS assignment model and
+`PUT /api/peripherals/gpio-{gpio}/value` endpoint. The initial runtime command
+state is HIGH (released), rather than a read of the potentially floating line.
+The Dashboard exposes **PULL LOW** and **RELEASE (HIGH)** controls.
+
 ### PWM
 
 A PWM assignment contains settings such as frequency, resolution and duty cycle. The implementation must validate ESP32-C3 LEDC resource availability and avoid channel/timer conflicts. The user-facing device appears in Peripherals.
@@ -324,8 +338,8 @@ confirmation-protected operation.
 
 This phase intentionally exposes only the peripheral types currently accepted
 by the firmware assignment API: `INPUT`, `OUTPUT`, `INPUT_PULLUP`,
-`INPUT_PULLDOWN`, `ADC`, and `PWM`. Other planned modes must not be offered
-until the firmware API and runtime support them.
+`INPUT_PULLDOWN`, `OUTPUT_OPEN_DRAIN`, `ADC`, and `PWM`. Bus-level
+modes must not be offered until the firmware API and runtime support them.
 
 The browser warns before leaving with unsaved form edits. Runtime values are
 shown inside the corresponding GPIO card when the peripheral snapshot provides
@@ -347,14 +361,17 @@ stack while handling `PUT /api/gpio/{gpio}/assignment`.
 
 The GPIO cards now render the runtime state for the supported digital and
 analog assignments. ADC cards show raw and millivolt readings. INPUT,
-INPUT_PULLUP and INPUT_PULLDOWN cards show the live HIGH/LOW state. OUTPUT
-cards expose LOW/HIGH controls only while the assignment is enabled and its
-runtime state is `running`.
+INPUT_PULLUP and INPUT_PULLDOWN cards show the live HIGH/LOW state. OUTPUT cards expose LOW/HIGH controls, while `OUTPUT_OPEN_DRAIN` cards
+expose PULL LOW / RELEASE (HIGH) controls, only while the assignment is enabled
+and its runtime state is `running`.
 
 Digital output commands use `PUT /api/peripherals/gpio-{gpio}/value` with
 `{ "value": true|false }`. The PeripheralManager performs the write through
 `GpioManager::writePinOwned` using the exact `PERIPHERAL` owner and per-GPIO
 owner ID. The legacy unowned GPIO write API is not used.
+
+For open-drain outputs, the runtime value represents the commanded output state:
+LOW means sinking and HIGH means released; it is not a measurement of the bus voltage.
 
 Digital input state is sampled by PeripheralManager through
 `GpioManager::readPinOwned` at a 50 ms interval. Value-change notifications

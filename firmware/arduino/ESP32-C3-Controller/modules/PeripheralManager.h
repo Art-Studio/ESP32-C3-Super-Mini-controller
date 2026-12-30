@@ -266,7 +266,9 @@ public:
         const int index = desiredConfig.findByGpio(gpio);
         if (index < 0) return false;
         const PeripheralAssignment& assignment = desiredConfig.assignments[index];
-        if (!assignment.enabled || assignment.type != PeripheralType::DIGITAL_OUTPUT)
+        if (!assignment.enabled ||
+            (assignment.type != PeripheralType::DIGITAL_OUTPUT &&
+             assignment.type != PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN))
             return false;
 
         const uint16_t ownerId = ownerIdFor(gpio);
@@ -522,6 +524,7 @@ private:
         switch (a.type) {
             case PeripheralType::DIGITAL_INPUT:
             case PeripheralType::DIGITAL_OUTPUT:
+            case PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN:
             case PeripheralType::DIGITAL_INPUT_PULLUP:
             case PeripheralType::DIGITAL_INPUT_PULLDOWN:
             case PeripheralType::ADC:
@@ -536,6 +539,7 @@ private:
         switch (type) {
             case PeripheralType::DIGITAL_INPUT: return GpioMode::MODE_INPUT;
             case PeripheralType::DIGITAL_OUTPUT: return GpioMode::MODE_OUTPUT;
+            case PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN: return GpioMode::MODE_OUTPUT_OPEN_DRAIN;
             case PeripheralType::DIGITAL_INPUT_PULLUP: return GpioMode::MODE_INPUT_PULLUP;
             case PeripheralType::DIGITAL_INPUT_PULLDOWN: return GpioMode::MODE_INPUT_PULLDOWN;
             default: return GpioMode::UNCONFIGURED;
@@ -616,10 +620,15 @@ private:
         }
 
         state.status = PeripheralLifecycle::RUNNING;
-        if (a.type == PeripheralType::DIGITAL_OUTPUT ||
-            a.type == PeripheralType::DIGITAL_INPUT ||
-            a.type == PeripheralType::DIGITAL_INPUT_PULLUP ||
-            a.type == PeripheralType::DIGITAL_INPUT_PULLDOWN) {
+        if (a.type == PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN) {
+            // The output latch starts HIGH, which releases the open-drain line.
+            // Do not sample the physical pin: without an external pull-up it floats.
+            state.valueValid = true;
+            state.value = HIGH;
+        } else if (a.type == PeripheralType::DIGITAL_OUTPUT ||
+                   a.type == PeripheralType::DIGITAL_INPUT ||
+                   a.type == PeripheralType::DIGITAL_INPUT_PULLUP ||
+                   a.type == PeripheralType::DIGITAL_INPUT_PULLDOWN) {
             uint8_t value = LOW;
             if (gpioManager->readPinOwned(a.gpio, value, GpioOwner::PERIPHERAL, ownerId)) {
                 state.valueValid = true;

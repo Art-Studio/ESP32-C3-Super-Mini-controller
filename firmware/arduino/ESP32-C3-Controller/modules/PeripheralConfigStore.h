@@ -218,6 +218,7 @@ private:
         switch (assignment.type) {
             case PeripheralType::DIGITAL_INPUT:
             case PeripheralType::DIGITAL_OUTPUT:
+            case PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN:
             case PeripheralType::DIGITAL_INPUT_PULLUP:
             case PeripheralType::DIGITAL_INPUT_PULLDOWN:
             case PeripheralType::ADC:

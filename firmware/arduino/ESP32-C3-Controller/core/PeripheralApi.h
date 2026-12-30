@@ -431,9 +431,10 @@ private:
         }
         const PeripheralAssignment& assignment =
             peripheralManager->getDesiredConfig().assignments[index];
-        if (assignment.type != PeripheralType::DIGITAL_OUTPUT) {
+        if (assignment.type != PeripheralType::DIGITAL_OUTPUT &&
+            assignment.type != PeripheralType::DIGITAL_OUTPUT_OPEN_DRAIN) {
             sendError(409, "PERIPHERAL_NOT_OUTPUT",
-                      "Runtime value can only be changed for OUTPUT peripherals.");
+                      "Runtime value can only be changed for OUTPUT or OUTPUT_OPEN_DRAIN peripherals.");
             return;
         }
 

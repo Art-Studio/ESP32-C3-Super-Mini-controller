@@ -61,6 +61,20 @@ The authoritative board pin configuration is maintained in `config/Pins.h`. The 
 - [x] ADC data in WebSocket `initial_state`.
 - [ ] Verify calibrated voltage accuracy across the full input range.
 
+### Open-drain output
+
+- [ ] Attach `OUTPUT_OPEN_DRAIN` to an available GPIO.
+- [ ] Connect an external pull-up resistor from the GPIO to 3.3 V; do not use 5 V.
+- [ ] Confirm the initial runtime command state is HIGH / RELEASED.
+- [ ] Click **PULL LOW** and verify the GPIO is near GND.
+- [ ] Click **RELEASE (HIGH)** and verify the GPIO rises toward 3.3 V through the external pull-up.
+- [ ] Confirm the API runtime `value` is `0` while sinking and `1` while released.
+- [ ] Confirm the open-drain line is not actively driven HIGH (it must be pulled up externally).
+- [ ] Reboot and confirm assignment persistence and released initial state.
+- [ ] Disable and detach; confirm GPIO ownership is released.
+- [ ] Reassign the same GPIO as normal `OUTPUT` and verify LOW/HIGH behavior is unchanged.
+- [ ] Confirm the mode is not reported as an input and is not sampled by GPIO polling.
+
 ### PWM
 
 - [ ] LED brightness control
@@ -278,6 +292,12 @@ The updated external Dashboard is designed to exercise the generic peripheral RE
 - [ ] Confirm `PUT /api/peripherals/gpio-{gpio}/value` returns success and the
       runtime value changes.
 - [ ] Disable the assignment and confirm output controls disappear.
+
+### Open-drain electrical safety
+
+Use only a 3.3 V pull-up. Never connect an ESP32-C3 GPIO directly to 5 V.
+For loads beyond the GPIO's electrical limits, use a suitable transistor or
+driver stage; do not drive the load directly from the GPIO.
 
 ### Digital input
 - [ ] Attach INPUT, INPUT_PULLUP or INPUT_PULLDOWN to a suitable test GPIO.

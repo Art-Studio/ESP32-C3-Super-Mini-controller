@@ -6,7 +6,12 @@
 #include "../config/Pins.h"
 
 enum class GpioMode : uint8_t {
-    UNCONFIGURED, MODE_INPUT, MODE_OUTPUT, MODE_INPUT_PULLUP, MODE_INPUT_PULLDOWN
+    UNCONFIGURED,
+    MODE_INPUT,
+    MODE_OUTPUT,
+    MODE_OUTPUT_OPEN_DRAIN,
+    MODE_INPUT_PULLUP,
+    MODE_INPUT_PULLDOWN
 };
 
 enum class GpioOwner : uint8_t {
@@ -69,7 +74,8 @@ public:
         lastUpdate = now;
         for (size_t i = 0; i < BOARD_PIN_COUNT; ++i) {
             if (!pinStates[i].configured ||
-                pinStates[i].mode == GpioMode::MODE_OUTPUT) continue;
+                pinStates[i].mode == GpioMode::MODE_OUTPUT ||
+                pinStates[i].mode == GpioMode::MODE_OUTPUT_OPEN_DRAIN) continue;
             const uint8_t value = digitalRead(pinStates[i].gpio);
             if (!valueValid[i] || lastValues[i] != value) {
                 const bool changed = valueValid[i] && lastValues[i] != value;
@@ -192,6 +198,7 @@ public:
         switch (mode) {
             case GpioMode::MODE_INPUT: return "INPUT";
             case GpioMode::MODE_OUTPUT: return "OUTPUT";
+            case GpioMode::MODE_OUTPUT_OPEN_DRAIN: return "OUTPUT_OPEN_DRAIN";
             case GpioMode::MODE_INPUT_PULLUP: return "INPUT_PULLUP";
             case GpioMode::MODE_INPUT_PULLDOWN: return "INPUT_PULLDOWN";
             default: return "UNCONFIGURED";
@@ -217,6 +224,9 @@ private:
             case GpioMode::MODE_INPUT: pinMode(gpio, INPUT); break;
             case GpioMode::MODE_OUTPUT:
                 digitalWrite(gpio, LOW); pinMode(gpio, OUTPUT); break;
+            case GpioMode::MODE_OUTPUT_OPEN_DRAIN:
+                // HIGH means release (high impedance), not drive 3.3 V.
+                digitalWrite(gpio, HIGH); pinMode(gpio, OUTPUT_OPEN_DRAIN); break;
             case GpioMode::MODE_INPUT_PULLUP: pinMode(gpio, INPUT_PULLUP); break;
             case GpioMode::MODE_INPUT_PULLDOWN: pinMode(gpio, INPUT_PULLDOWN); break;
             default: return false;
@@ -224,7 +234,11 @@ private:
         pinStates[index].mode = mode;
         pinStates[index].configured = true;
         uint8_t value = 0;
-        const bool valid = readPinInternal(gpio, value);
+        // For open-drain outputs, expose the output latch command (HIGH/released),
+        // not the physical line voltage, which depends on the external pull-up.
+        const bool valid = mode == GpioMode::MODE_OUTPUT_OPEN_DRAIN
+            ? (value = HIGH, true)
+            : readPinInternal(gpio, value);
         const bool valueChanged = valid && valueValid[index] &&
             lastValues[index] != value;
         if (valid) {
@@ -242,7 +256,8 @@ private:
     bool writePinInternal(uint8_t gpio, bool value) {
         const int index = findPinIndex(gpio);
         if (index < 0 || !pinStates[index].configured ||
-            pinStates[index].mode != GpioMode::MODE_OUTPUT) return false;
+            (pinStates[index].mode != GpioMode::MODE_OUTPUT &&
+             pinStates[index].mode != GpioMode::MODE_OUTPUT_OPEN_DRAIN)) return false;
         const uint8_t newValue = value ? HIGH : LOW;
         const bool changed = !valueValid[index] || lastValues[index] != newValue;
         digitalWrite(gpio, newValue);
