@@ -13,6 +13,7 @@
 #include "modules/PeripheralConfigStore.h"
 #include "modules/PeripheralRegistry.h"
 #include "modules/PeripheralManager.h"
+#include "modules/InterfaceResourceManager.h"
 
 #include "core/WebSettingsManager.h"
 #include "core/WiFiManager.h"
@@ -32,6 +33,7 @@ ControllerDeepSleep deepSleep;
 ControllerPeripheralConfigStore peripheralConfigStore;
 PeripheralConfig peripheralConfig;
 ControllerPeripheralManager peripheralManager;
+ControllerInterfaceResourceManager interfaceResourceManager;
 
 static unsigned long lastStatusUpdate = 0;
 
@@ -109,6 +111,9 @@ void setup() {
     printSystemInfo();
 
     gpioManager.begin();
+    if (!interfaceResourceManager.begin(gpioManager))
+        Serial.println("[InterfaceResources] Initialization failed.");
+
     // ADC manager now initializes the ADC subsystem only. ADC GPIO channels
     // are created dynamically from the saved peripheral assignments below.
     adcManager.begin(gpioManager);
